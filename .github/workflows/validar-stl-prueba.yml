@@ -29,7 +29,7 @@ jobs:
         run: |
           $errores=$null
           $tokens=$null
-          foreach($ruta in @("actualizador_stl/Actualizar_Vectorizador_STL.ps1", "actualizador_stl/Restaurar_Vectorizador_STL.ps1", "actualizador_multiparte/Actualizar_Vectorizador_Multiparte.ps1", "actualizador_multiparte/Restaurar_Vectorizador_Multiparte.ps1")) {
+          foreach($ruta in @("actualizador_stl/Actualizar_Vectorizador_STL.ps1", "actualizador_stl/Restaurar_Vectorizador_STL.ps1", "actualizador_multiparte/Actualizar_Vectorizador_Multiparte.ps1", "actualizador_multiparte/Restaurar_Vectorizador_Multiparte.ps1", "actualizador_contornos/Actualizar_Vectorizador_Contornos.ps1", "actualizador_contornos/Restaurar_Vectorizador_Contornos.ps1")) {
             $errores=$null
             $tokens=$null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $ruta).Path,[ref]$tokens,[ref]$errores) | Out-Null
@@ -131,3 +131,51 @@ jobs:
           $tag="multiparte-prueba-20261128"
           gh release create $tag "Vectorizador_Multiparte_Windows_Portable_Prueba.zip" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Vectorizador V2.6 - Multiparte A4 PRUEBA 01" --notes "Versión de prueba NO oficial. Windows portable 64 bits, basada en V2.6 y corrección STL previa. Nueva función Unir 2 fotos. No contiene fotografías privadas ni datos del usuario. Para instalar sobre la V2.6 existente, utiliza el ZIP de actualización de la rama feat/vectorizacion-multiparte-a4 con copia y restauración." --prerelease
           if ($LASTEXITCODE -ne 0) {throw "No se pudo publicar el ZIP en GitHub Release"}
+
+  publicar-contornos:
+    if: ${{ github.event_name == 'push' && github.ref_name == 'fix/multiparte-contornos-genericos' && contains(github.event.head_commit.message, '[entregar-contornos]') }}
+    needs: validar
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Instalar dependencias de proyecto y empaquetado ya declaradas
+        run: python -m pip install -r requirements.txt -r requirements_empaquetado.txt
+      - name: Crear EXE Windows portable
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --windowed --onedir --name Vectorizador --icon vectorizador.ico --add-data "Vectorizador.html;." --add-data "editor.js;." --add-data "mejoras.js;." --add-data "visor_stl.js;." --add-data "medidor_stl.js;." --add-data "proyectos.js;." --add-data "plantillas;plantillas" --collect-all cv2 --collect-all ezdxf --collect-all shapely --collect-submodules uvicorn --collect-submodules pystray exe_entry.py
+          if ($LASTEXITCODE -ne 0) { throw "PyInstaller no pudo crear el EXE" }
+          if (!(Test-Path "dist/Vectorizador/Vectorizador.exe")) { throw "Falta el ejecutable" }
+      - name: Verificar EXE real con motor STL y multiparte
+        shell: pwsh
+        run: |
+          $resultado=Join-Path $env:RUNNER_TEMP "vectorizador_contornos_smoke.json"
+          $env:VECTORIZADOR_STL_SMOKE_RESULT=$resultado
+          $exe=(Resolve-Path "dist/Vectorizador/Vectorizador.exe").Path
+          $proceso=Start-Process -FilePath $exe -Wait -PassThru
+          Remove-Item Env:\VECTORIZADOR_STL_SMOKE_RESULT -ErrorAction SilentlyContinue
+          if ($proceso.ExitCode -ne 0) {throw "El EXE termino con codigo $($proceso.ExitCode)"}
+          if (!(Test-Path $resultado)) {throw "No se genero el informe del EXE"}
+          $info=Get-Content -LiteralPath $resultado -Raw | ConvertFrom-Json
+          if ($info.version -ne "V2.6" -or $info.grosor_mm -ne 2.5 -or $info.triangulos -lt 4 -or !$info.multiparte) {
+            throw "Fallo en el EXE compilado"
+          }
+          Write-Host "EXE comprobado: STL 2,5 mm y multiparte accesible"
+      - name: Crear ZIP portable e informe SHA256
+        shell: pwsh
+        run: |
+          $zip="Vectorizador_Contornos_Windows_Portable_Prueba.zip"
+          Compress-Archive -Path "dist/Vectorizador/*" -DestinationPath $zip -Force
+          if ((Get-Item $zip).Length -lt 1000000) { throw "ZIP incompleto" }
+          Get-FileHash $zip -Algorithm SHA256 | Format-List
+      - name: Publicar EXE de prueba en GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag="multiparte-contornos-prueba-20261128"
+          gh release create $tag "Vectorizador_Contornos_Windows_Portable_Prueba.zip" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Vectorizador V2.6 - Contornos Multiparte PRUEBA 02" --notes "Versión NO oficial. Corrección general de prolongaciones falsas, aviso de huecos ambiguos, unión multiparte y STL previo. Archivo portable Windows 64 bits, sin fotografías privadas. Utiliza el actualizador del ZIP de la rama fix/multiparte-contornos-genericos para instalarlo en la V2.6 existente. Mantiene copia de recuperación." --prerelease
+          if ($LASTEXITCODE -ne 0) { throw "No se ha podido publicar el EXE" }
