@@ -4,7 +4,7 @@ import unittest
 import cv2
 import numpy as np
 
-from motor.filtrado_geometrico import podar_lineas_espurias
+from motor.filtrado_geometrico import podar_lineas_espurias, tramos_plantilla
 
 
 def muestra(pixeles_mm, angulo):
@@ -25,6 +25,30 @@ def muestra(pixeles_mm, angulo):
         (55, 25), (55.6, 20.8), (58.7, 21.1), (59.5, 25),
     ])], 255)
     return pieza, con_saliente
+
+
+def pieza_con_regla(pixeles_mm, angulo):
+    """Regla A4 V2.1 que sobresale por los dos lados del cuerpo."""
+    pieza = np.zeros((250 * pixeles_mm, 250 * pixeles_mm), np.uint8)
+    rotacion = cv2.getRotationMatrix2D((110., 80.), angulo, 1.)
+    rotacion[:, 2] += [20, 30]
+
+    def transformar(puntos):
+        puntos = np.asarray(puntos, dtype=np.float64).reshape(-1, 1, 2)
+        return cv2.transform(puntos, rotacion).reshape(-1, 2) * pixeles_mm
+
+    def pintar(mascara, puntos, color):
+        cv2.fillPoly(mascara, [np.rint(transformar(puntos)).astype(np.int32)], color)
+
+    pintar(pieza, [(70, 25), (134, 25), (134, 75), (96, 75), (96, 82), (70, 82)], 255)
+    pintar(pieza, [(134, 62), (143, 62), (143, 64), (134, 64)], 255)
+    pintar(pieza, [(85, 42), (91, 42), (88, 49)], 0)
+    con_regla = pieza.copy()
+    pintar(con_regla, [(16, 36.7), (195, 36.7), (195, 39.3), (16, 39.3)], 255)
+    parcial = np.zeros_like(pieza)
+    pintar(parcial, [(58, -100), (400, -100), (400, 300), (58, 300)], 255)
+    lineas = transformar(tramos_plantilla('V2.1')).reshape(-1, 2, 2)
+    return pieza, con_regla, parcial, lineas
 
 
 class PrecisionPerimetroTest(unittest.TestCase):
@@ -82,6 +106,46 @@ class PrecisionPerimetroTest(unittest.TestCase):
             saliente, 5, (saliente, pieza), (cobertura, cobertura))
         self.assertEqual(incidencias, [])
         np.testing.assert_array_equal(resultado, saliente)
+
+
+class TrazosDeFondoTest(unittest.TestCase):
+    def test_linea_gruesa_exterior_corrobora_fondo_en_ambas_extensiones(self):
+        pieza, con_regla, _, _ = pieza_con_regla(5, 0)
+        cobertura = np.full_like(pieza, 255)
+        resultado, incidencias = podar_lineas_espurias(
+            con_regla, 5, (con_regla, pieza), (cobertura, cobertura))
+        np.testing.assert_array_equal(resultado, pieza)
+        self.assertEqual([nota['tipo'] for nota in incidencias], ['prolongacion_unilateral'] * 2)
+
+    def test_trazo_impreso_se_recorta_con_segunda_cobertura_parcial(self):
+        for pixeles_mm, angulo in ((4, 0), (5, 23), (8, 89)):
+            with self.subTest(pixeles_mm=pixeles_mm, angulo=angulo):
+                pieza, con_regla, parcial, lineas = pieza_con_regla(pixeles_mm, angulo)
+                cobertura = np.full_like(pieza, 255)
+                resultado, incidencias = podar_lineas_espurias(
+                    con_regla, pixeles_mm, (pieza, con_regla), (parcial, cobertura),
+                    lineas_plantilla=(None, lineas))
+                np.testing.assert_array_equal(resultado, pieza)
+                self.assertIn('trazo_impreso_corroborado', [nota['tipo'] for nota in incidencias])
+
+    def test_linea_desplazada_del_trazo_impreso_no_autoriza_recorte_parcial(self):
+        pieza, con_regla, parcial, lineas = pieza_con_regla(5, 0)
+        cobertura = np.full_like(pieza, 255)
+        resultado, incidencias = podar_lineas_espurias(
+            con_regla, 5, (con_regla, pieza), (cobertura, parcial),
+            lineas_plantilla=(lineas + (0, 15), None))
+        self.assertEqual([nota['tipo'] for nota in incidencias], ['prolongacion_unilateral'])
+        np.testing.assert_array_equal(resultado[:, :450], con_regla[:, :450])
+
+    def test_pestanas_alineadas_con_regla_se_conservan_si_otra_vista_las_confirma(self):
+        pieza, con_regla, parcial, lineas = pieza_con_regla(5, 0)
+        cobertura = np.full_like(pieza, 255)
+        contraria = cv2.bitwise_and(con_regla, parcial)
+        resultado, incidencias = podar_lineas_espurias(
+            con_regla, 5, (con_regla, contraria), (cobertura, parcial),
+            lineas_plantilla=(lineas, None))
+        self.assertEqual(incidencias, [])
+        np.testing.assert_array_equal(resultado, con_regla)
 
 
 if __name__ == '__main__':

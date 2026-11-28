@@ -4,12 +4,15 @@ No se publican las fotografías personales del propietario.
 """
 from __future__ import annotations
 
+import base64
 import unittest
 from unittest.mock import patch
 import cv2
 import numpy as np
 
-from motor.multiparte import unir_dos_fotos, _aislar_pieza_unida, _canvas, _mascara_pieza
+from motor.multiparte import (
+    unir_dos_fotos, _aislar_pieza_unida, _canvas, _componer_fotos, _mascara_pieza,
+)
 
 
 def fotos_sinteticas():
@@ -40,7 +43,7 @@ def fotos_sinteticas():
     # Textura permanente de la pieza, necesaria para reconocer el solape.
     pigmento = rng.integers(30,73,(height,width),dtype=np.uint8)
     pigmento = cv2.GaussianBlur(pigmento,(3,3),0)
-    textura = np.dstack((pigmento,pigmento,pigmento))
+    textura = np.dstack((pigmento, pigmento + 13, pigmento + 36))
     fotos=[]
     for rotado,dy in [(False,360),(True,330)]:
         foto=base.copy()
@@ -60,6 +63,18 @@ def fotos_sinteticas():
 
 
 class MultiparteTest(unittest.TestCase):
+    def test_composicion_respeta_los_pixeles_observados_en_cada_toma(self):
+        a = np.full((8, 10, 3), (32, 70, 125), np.uint8)
+        b = np.full_like(a, (110, 61, 23))
+        cobertura_a = np.zeros(a.shape[:2], np.uint8)
+        cobertura_b = np.zeros_like(cobertura_a)
+        cobertura_a[:6, 1:] = 255
+        cobertura_b[2:, 1:] = 255
+        composicion = _componer_fotos((a, b), (cobertura_a, cobertura_b))
+        np.testing.assert_array_equal(composicion[:4, 5:], a[:4, 5:])
+        np.testing.assert_array_equal(composicion[4:, 5:], b[4:, 5:])
+        np.testing.assert_array_equal(composicion[:, 0], np.full_like(a[:, 0], 245))
+
     def test_silueta_parcial_que_toca_borde_aceptada(self):
         gris=np.full((150,200),230,np.uint8)
         gris[50:100,70:]=30
@@ -77,8 +92,9 @@ class MultiparteTest(unittest.TestCase):
         foto1,foto2=fotos_sinteticas()
         referencia=unir_dos_fotos(foto1,foto2)
 
-        def unir_con_motas(*argumentos):
-            mascara, cobertura, salientes, dudosos = _canvas(*argumentos)
+        def unir_con_motas(*argumentos, **opciones):
+            mascara, cobertura, salientes, dudosos, mosaico, recuperados, huecos_papel = _canvas(
+                *argumentos, **opciones)
             huecos, jerarquia = cv2.findContours(mascara, cv2.RETR_CCOMP,
                                                  cv2.CHAIN_APPROX_SIMPLE)
             borde = max((c for c, j in zip(huecos, jerarquia[0]) if j[3] >= 0),
@@ -87,7 +103,7 @@ class MultiparteTest(unittest.TestCase):
             x, y = (round(centro[k]/centro['m00']) for k in ('m10', 'm01'))
             mascara[y:y+2, x:x+2] = 255
             mascara[2:4, 2:4] = 255
-            return mascara, cobertura, salientes, dudosos
+            return mascara, cobertura, salientes, dudosos, mosaico, recuperados, huecos_papel
 
         with patch('motor.multiparte._canvas', side_effect=unir_con_motas):
             result=unir_dos_fotos(foto1,foto2)
@@ -95,12 +111,28 @@ class MultiparteTest(unittest.TestCase):
         self.assertEqual(result['contornos'], referencia['contornos'])
         self.assertEqual(result['silueta_png'], referencia['silueta_png'])
         self.assertEqual(result['modo'],'multiparte')
+        self.assertFalse(result['recuperar'])
         self.assertEqual(result['calibracion']['px_mm_x'],5.)
         self.assertGreaterEqual(result['union']['coincidencias'],9)
         self.assertLess(result['union']['error_alineacion_mm'],.7)
         self.assertGreater(len(result['contornos']),1)
         self.assertGreater(result['union']['ancho_aproximado_mm'],60)
         self.assertGreater(result['union']['alto_aproximado_mm'],200)
+        self.assertTrue(result['imagen_png'].startswith('data:image/jpeg;base64,'))
+        self.assertTrue(result['silueta_png'].startswith('data:image/png;base64,'))
+        def decodificar_url(valor):
+            return cv2.imdecode(np.frombuffer(base64.b64decode(valor.split(',', 1)[1]),
+                                             np.uint8), cv2.IMREAD_COLOR)
+        mosaico = decodificar_url(result['imagen_png'])
+        silueta = decodificar_url(result['silueta_png'])
+        self.assertEqual(mosaico.shape, silueta.shape)
+        self.assertEqual(mosaico.shape[:2], (result['alto_imagen'], result['ancho_imagen']))
+        x, y, ancho, alto = result['bbox_px']
+        for zona in (slice(y, y + alto // 6), slice(y + alto * 5 // 6, y + alto)):
+            material = silueta[zona, x:x+ancho, 0] < 100
+            muestras = mosaico[zona, x:x+ancho][material]
+            self.assertGreater(len(muestras), 100)
+            self.assertGreater(np.mean(np.ptp(muestras, axis=1) > 18), .55)
         # Comprobar la ruta DXF sin alterar el contrato V2.6.
         from motor.exportar import geometria, dxf
         piezas,_=geometria(result,5.,5.)
@@ -120,6 +152,39 @@ class MultiparteTest(unittest.TestCase):
         mascara[20:30, 150:156] = 255
         with self.assertRaisesRegex(ValueError, 'regiones separadas'):
             _aislar_pieza_unida(mascara)
+
+    def test_recuperacion_opcional_requiere_dos_observaciones(self):
+        referencia = np.full((220, 340, 3), 175, np.uint8)
+        cv2.rectangle(referencia, (30, 60), (304, 160), (65, 65, 65), cv2.FILLED)
+        cv2.circle(referencia, (145, 105), 8, (151, 151, 151), cv2.FILLED)
+        foto1, foto2 = referencia[:, :235].copy(), referencia[:, 80:].copy()
+        # Un brillo adicional idéntico al hueco aparece en una sola toma.
+        cv2.circle(foto1, (175, 130), 8, (151, 151, 151), cv2.FILLED)
+        H = np.diag([.2, .2, 1.])
+        T = np.array([[1., 0., 16.], [0., 1., 0.], [0., 0., 1.]])
+
+        def vistas():
+            for imagen in (foto1, foto2):
+                gris = cv2.cvtColor(imagen, cv2.COLOR_BGR2GRAY)
+                yield {'imagen': imagen, 'gris': gris, 'mascara': _mascara_pieza(gris, 160),
+                       'H': H, 'cal': {'plantilla': 'V2.1'}}
+
+        resultados = []
+        for activo in (False, True):
+            with patch('motor.multiparte._preparar', side_effect=vistas()), patch(
+                    'motor.multiparte._alinear_pieza', return_value=(T, 30, .02)):
+                resultados.append(unir_dos_fotos(b'foto1', b'foto2', 160, recuperar=activo))
+        simple, completo = resultados
+        self.assertFalse(simple['recuperar'])
+        self.assertTrue(completo['recuperar'])
+        self.assertEqual(simple['agujeros_recuperados'], 0)
+        self.assertEqual(completo['agujeros_recuperados'], 1)
+        self.assertEqual(simple['imagen_png'], completo['imagen_png'])
+        self.assertNotEqual(simple['silueta_png'], completo['silueta_png'])
+        c = completo['contornos'][1]
+        self.assertEqual(c['origen_deteccion'], 'recuperado')
+        np.testing.assert_allclose(c['circulo']['centro_px'], [150, 80], atol=.5)
+        self.assertAlmostEqual(c['circulo']['radio_px'] / 5, 1.6, delta=.06)
 
 
 if __name__ == '__main__':

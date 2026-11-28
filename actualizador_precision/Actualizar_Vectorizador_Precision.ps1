@@ -9,7 +9,7 @@ $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'Comunes_Vectorizador_Precision.ps1')
 
 $repo = 'cronos880-lang/Vectorizador'
-$tag = 'precision-geometrica-prueba-03-reparacion-01'
+$tag = 'precision-geometrica-prueba-03-reparacion-02'
 $asset = 'Vectorizador_Precision_Geometrica_Windows_Portable_Prueba_03.zip'
 $trabajo = Join-Path $env:TEMP ('Vectorizador_Precision_' + [guid]::NewGuid().ToString('N'))
 $reserva = $null
@@ -79,7 +79,7 @@ function Extraer-Paquete([string]$Zip, [string]$Destino) {
 }
 
 try {
-    Write-Host 'Vectorizador V2.6 - Precision geometrica PRUEBA 03'
+    Write-Host 'Vectorizador V2.6 - PRUEBA 03, reparacion 02'
     if ($PaqueteLocal) {
         if ($Sha256Paquete -notmatch '^[0-9a-fA-F]{64}$') {
             throw 'El paquete local requiere -Sha256Paquete con el SHA-256 del ZIP.'

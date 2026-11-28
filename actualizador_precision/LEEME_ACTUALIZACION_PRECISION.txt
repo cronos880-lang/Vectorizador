@@ -1,9 +1,9 @@
-VECTORIZADOR V2.6 — PRECISIÓN GEOMÉTRICA (PRUEBA 03, REPARACIÓN 01)
+VECTORIZADOR V2.6 — PRECISIÓN GEOMÉTRICA (PRUEBA 03, REPARACIÓN 02)
 ==================================================
 
 ACTUALIZACIÓN de prueba para una instalación portable existente de Windows de
 64 bits con Vectorizador.exe y _internal. La base es V2.6, con o sin los parches
-STL, Multiparte o Contornos anteriores, incluida la PRUEBA 03 original.
+STL, Multiparte o Contornos anteriores, incluida la PRUEBA 03 y su reparación 01.
 No hace falta Python.
 
 INSTALAR
@@ -34,9 +34,11 @@ administrador con la misma cuenta. Conserva el mensaje de error si un paso falla
 
 PRUEBA
 
-Carga fotos originales en JPG o PNG. Compara perímetro, huecos y cotas con la
-pieza. Revisa en el editor CAD las zonas ambiguas. Comprueba el DXF y el STL
-antes de fabricar. Una prueba de software no sustituye la medición física.
+Carga las JPG o PNG originales con Unir 2 fotos. Desmarca Silueta blanco/negro
+para ver la composición de las fotografías con el trazado superpuesto.
+Cambia el contraste o la recuperación de agujeros y pulsa Recalcular auto.
+El proyecto conserva la composición. Al reabrirlo, vuelve a seleccionar las
+dos fotos originales si quieres recalcular la geometría.
 
 Paquete de programa en GitHub
-precision-geometrica-prueba-03-reparacion-01 / Vectorizador_Precision_Geometrica_Windows_Portable_Prueba_03.zip
+precision-geometrica-prueba-03-reparacion-02 / Vectorizador_Precision_Geometrica_Windows_Portable_Prueba_03.zip

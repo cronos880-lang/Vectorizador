@@ -170,7 +170,10 @@
       $p('threshold').value=ui.threshold??'120';$p('thresholdNum').textContent=$p('threshold').value;
       $p('showOverlay').checked=!!ui.showOverlay;$p('showBinary').checked=!!ui.showBinary;
       $p('recoverHoles').checked=!!ui.recoverHoles;
-      if($p('comparisonAlpha') && ui.comparisonAlpha!==null)$p('comparisonAlpha').value=ui.comparisonAlpha;
+      if($p('comparisonAlpha') && ui.comparisonAlpha!=null){
+        $p('comparisonAlpha').value=ui.comparisonAlpha;
+        $p('comparisonAlpha').dispatchEvent(new Event('input'));
+      }
       $p('cadToggle').style.display=state.vector?'block':'none';
       if(state.vector){
         $p('viewPill').textContent='Contornos recuperados · DXF';

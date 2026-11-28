@@ -73,23 +73,34 @@ def _operador(sx,sy,afin=None,proyectiva=None):
     return transformar,{'metodo':'escala'}
 
 
-def _forma_reconstruida(cont,transform,inicio,resumen):
+def _forma_reconstruida(cont,transform,inicio,resumen,*,paso_mm=None):
     borde=cont.get('borde_px')
     if borde is not None and cont.get('puntos_px') is not None:
         arr=np.asarray(borde,float)
         if len(arr)>=12 and len(arr)<=20000:
             try:
                 mm=transform(arr)-inicio
-                puntos=ajustar_tramos_cad(cont['puntos_px'],borde,cont['puntos'],mm)
+                puntos=ajustar_tramos_cad(cont['puntos_px'],borde,cont['puntos'],mm,
+                                        paso_mm=paso_mm)
             except (ValueError,IndexError,TypeError,FloatingPointError,ArithmeticError):
                 puntos=None
             if puntos and len(puntos) >= 3:
                 n=sum(abs(t[2])>.001 for t in puntos)
                 resumen['arcos_cad']+=n
                 resumen['tramos_rectos']+=len(puntos)-n
+                if not n:
+                    return 'poly', [(x, y) for x, y, _ in puntos]
                 return 'poly_bulge',puntos
     resumen['tramos_rectos']+=len(cont['puntos'])
     return 'poly',cont['puntos']
+
+
+def _paso_metrico(px, transform):
+    base = px[::max(1, len(px) // 24)]
+    mm_base = transform(base)
+    dx = np.linalg.norm(transform(base + [1., 0.]) - mm_base, axis=1)
+    dy = np.linalg.norm(transform(base + [0., 1.]) - mm_base, axis=1)
+    return float(np.median(np.maximum(dx, dy)))
 
 
 def geometria(vector,sx,sy,afin=None,proyectiva=None):
@@ -111,10 +122,13 @@ def geometria(vector,sx,sy,afin=None,proyectiva=None):
     piezas=[]
     for c in loops:
         if c['tipo']=='exterior':
-            piezas.append(('exterior',*_forma_reconstruida(c,transform,inicio,resumen)))
+            paso = (_paso_metrico(np.asarray(c['puntos_px'], float), transform)
+                    if vector.get('origen_multiparte') and c['borde_px'] is not None else None)
+            piezas.append(('exterior',*_forma_reconstruida(c,transform,inicio,resumen,paso_mm=paso)))
             resumen['contornos_exteriores']+=1
             continue
         muestras = c['muestras_hueco_px']
+        paso = None
         if muestras is not None:
             px = np.asarray(muestras, dtype=float)
             if (px.ndim != 2 or px.shape[1] != 2 or len(px) > 40000
@@ -122,11 +136,7 @@ def geometria(vector,sx,sy,afin=None,proyectiva=None):
                 raise ValueError('Muestras de agujero inválidas.')
             if len(px):
                 mundo = transform(px) - inicio
-                base = px[::max(1, len(px) // 24)]
-                mm_base = transform(base)
-                dx = np.linalg.norm(transform(base + [1., 0.]) - mm_base, axis=1)
-                dy = np.linalg.norm(transform(base + [0., 1.]) - mm_base, axis=1)
-                paso = float(np.median(np.maximum(dx, dy)))
+                paso = _paso_metrico(px, transform)
                 ajuste = ajustar_circulo(mundo, paso)
                 if ajuste is not None:
                     piezas.append(('interior', 'circle', ajuste))
@@ -169,7 +179,7 @@ def geometria(vector,sx,sy,afin=None,proyectiva=None):
             resumen['arcos_cad']+=2
             resumen['tramos_rectos']+=2
         else:
-            piezas.append(('interior',*_forma_reconstruida(c,transform,inicio,resumen)))
+            piezas.append(('interior',*_forma_reconstruida(c,transform,inicio,resumen,paso_mm=paso)))
         resumen['agujeros_polilinea']+=1
     ancho=float(np.max(puntos[:,0])-np.min(puntos[:,0]))
     alto=float(np.max(puntos[:,1])-np.min(puntos[:,1]))

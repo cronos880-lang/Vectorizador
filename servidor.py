@@ -138,7 +138,8 @@ def abrir_carpeta(tipo:Literal['fotos','dxf','stl']):
 @app.post('/api/vectorizar-multiparte')
 async def vectorizar_multiparte(
         fotos: list[UploadFile] = File(...),
-        umbral: int = Form(120)):
+        umbral: int = Form(120),
+        recuperar: bool = Form(False)):
     """Reconstruye dos vistas parciales sin guardar los JPEG originales."""
     from motor.multiparte import unir_dos_fotos
     if len(fotos) != 2:
@@ -152,7 +153,7 @@ async def vectorizar_multiparte(
             raise HTTPException(413, f'La foto {i} supera el máximo de 20 MB.')
         raw.append(content)
     try:
-        return unir_dos_fotos(raw[0], raw[1], umbral)
+        return unir_dos_fotos(raw[0], raw[1], umbral, recuperar=recuperar)
     except (ValueError, TypeError, cv2.error) as e:
         raise HTTPException(422, f'No se pudieron unir las fotografías: {e}') from e
 

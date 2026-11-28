@@ -63,9 +63,9 @@ class PrecisionEnsamblajeTest(unittest.TestCase):
         cv2.circle(vista1, (198, 89), 8, 0, cv2.FILLED)
         H = np.diag([.2, .2, 1.])
         T = np.array([[1., 0., 16.], [0., 1., 0.], [0., 0., 1.]])
-        a = {'gris': vista1, 'mascara': vista1, 'H': H}
-        b = {'gris': vista2, 'mascara': vista2, 'H': H}
-        unida, solape, _, marcas = _canvas(a, b, T)
+        a = {'imagen': cv2.cvtColor(vista1, cv2.COLOR_GRAY2BGR), 'mascara': vista1, 'H': H}
+        b = {'imagen': cv2.cvtColor(vista2, cv2.COLOR_GRAY2BGR), 'mascara': vista2, 'H': H}
+        unida, solape, _, marcas, _, _, _ = _canvas(a, b, T)
         self.assertGreater(solape, .5)
         x, y, w, h = cv2.boundingRect(unida)
         self.assertEqual((w, h), (275, 116))

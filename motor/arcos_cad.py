@@ -8,6 +8,7 @@ from __future__ import annotations
 import math
 import numpy as np
 import cv2
+from shapely import LinearRing
 
 
 def _raw_indices(vertices, original):
@@ -22,7 +23,7 @@ def _raw_indices(vertices, original):
     return ids
 
 
-def _fit_arc_ends(boundary, a, b, tol):
+def _fit_arc_ends(boundary, a, b, tol, paso_mm=None):
     """Circulo obligado a pasar exactamente por ambos extremos CAD.
 
     Ajusta el centro sobre la mediatriz, validando TODOS los píxeles originales.
@@ -50,13 +51,15 @@ def _fit_arc_ends(boundary, a, b, tol):
     if max_error>tol or rms>tol*.51:return None
     angles=np.unwrap(np.arctan2(boundary[:,1]-center[1],boundary[:,0]-center[0]))
     sweep=float(angles[-1]-angles[0])
-    if not (.95<=abs(sweep)<=3.75):return None
+    giro_minimo = .95 if paso_mm is None else .57
+    if not (giro_minimo<=abs(sweep)<=3.75):return None
     diffs=np.diff(angles)
     if abs(float(diffs.sum()))<1e-8:return None
     backwards=float(np.abs(diffs[diffs*sweep<0]).sum())
     if backwards>max(.12,abs(sweep)*.23):return None
     sagitta=r*(1-math.cos(abs(sweep)*.5))
-    if sagitta<max(.16,1.45*tol):return None
+    flecha_minima = max(.16, 1.45*tol) if paso_mm is None else max(.12, 1.15*paso_mm)
+    if sagitta<flecha_minima:return None
     length=np.linalg.norm(np.diff(boundary,axis=0),axis=1).sum()
     # La escalera raster puede alargar algo los segmentos.
     if float(length)/(r*abs(sweep))>1.53:return None
@@ -85,10 +88,39 @@ def _arc_samples(a,b,bulge,count=30):
     radius=float(np.linalg.norm(a-center))
     theta=math.atan2(a[1]-center[1],a[0]-center[0])
     ts=np.linspace(0,alpha,count)
-    return np.column_stack((center[0]+radius*np.cos(theta+ts),center[1]+radius*np.sin(theta+ts)))
+    puntos = np.column_stack((center[0]+radius*np.cos(theta+ts),
+                              center[1]+radius*np.sin(theta+ts)))
+    puntos[0], puntos[-1] = a, b
+    return puntos
 
 
-def ajustar_tramos_cad(vertices_px, raw_px, vertices_mm, raw_mm):
+def _esquinas_apoyadas(borde, posiciones, paso_mm):
+    """Detecta giros concentrados en una esquina con dos flancos medidos."""
+    distancias = np.linalg.norm(np.roll(borde, -1, axis=0) - borde, axis=1)
+    acumulada = np.r_[0., np.cumsum(np.tile(distancias, 3))]
+    n = len(borde)
+    triplicado = np.tile(borde, (3, 1))
+    escala = max(4.5 * paso_mm, .35)
+    protegidas = []
+    for posicion in posiciones:
+        i = n + posicion
+        antes = int(np.searchsorted(acumulada, acumulada[i] - escala, side='right') - 1)
+        despues = int(np.searchsorted(acumulada, acumulada[i] + escala))
+        if antes < 0 or despues >= len(triplicado) or i-antes<3 or despues-i<3:
+            protegidas.append(False)
+            continue
+        a, b, c = triplicado[[antes, i, despues]]
+        ab, bc = b-a, c-b
+        longitudes = np.linalg.norm(ab) * np.linalg.norm(bc)
+        giro = math.acos(float(np.clip((ab @ bc) / longitudes, -1., 1.))) if longitudes else 0.
+        limite = .85 * paso_mm
+        protegidas.append(giro >= .88
+                          and _max_line_error(triplicado[antes:i+1], a, b)[0] <= limite
+                          and _max_line_error(triplicado[i:despues+1], b, c)[0] <= limite)
+    return protegidas
+
+
+def ajustar_tramos_cad(vertices_px, raw_px, vertices_mm, raw_mm, *, paso_mm=None):
     """Lista de vértices DXF (x,y,bulge) o None si no hay ajuste fiable.
 
     Los puntos del borde en mm se calculan tras la calibración proyectiva.
@@ -117,16 +149,19 @@ def ajustar_tramos_cad(vertices_px, raw_px, vertices_mm, raw_mm):
     indices=[(i-id0)%nr for i in ids]
     if indices!=sorted(indices):return None
     ext=np.vstack((raw[id0:],raw[:id0+1]))
-    ext_px=np.vstack((rpx[id0:],rpx[:id0+1]))
     pts=np.vstack((p,p[0]))
     positions=indices+[nr]
 
-    # Convertir pixel a mm cerca de la pieza: 1-2px de aliasing son visibles,
-    # pero no se permite desplazar más de 0.22 mm el borde CAD.
+    # Convertir el muestreo local a una tolerancia geométrica acotada.
     dx=np.linalg.norm(np.diff(raw,axis=0),axis=1)
     dx=dx[(dx>1e-8)&(dx<2)]
     step=float(np.median(dx)) if len(dx) else .10
     tol=float(np.clip(1.3*step,.09,.33))
+    if paso_mm is not None:
+        tol = float(np.clip(1.15 * paso_mm, .07, .30))
+        anclas = set(np.flatnonzero(_esquinas_apoyadas(ext[:-1], indices, paso_mm)))
+    else:
+        anclas = set()
 
     penalty=[math.inf]*(n+1)
     nxt=[None]*n
@@ -134,7 +169,9 @@ def ajustar_tramos_cad(vertices_px, raw_px, vertices_mm, raw_mm):
     for i in range(n-1,-1,-1):
         best=(math.inf,None)
         for j in range(i+1,min(n,i+24)+1):
-            if j<n and positions[j]-positions[i]<2:continue
+            if j-1>i and j-1 in anclas:
+                break
+            if paso_mm is None and j<n and positions[j]-positions[i]<2:continue
             a,b=pts[i],pts[j]
             block=ext[positions[i]:positions[j]+1]
             if len(block)<2:continue
@@ -150,7 +187,7 @@ def ajustar_tramos_cad(vertices_px, raw_px, vertices_mm, raw_mm):
                     score=1.0+.20*(err/tol)+penalty[j]
                     if score<best[0]:best=(score,(j,0.0))
             if j>=i+2:
-                result=_fit_arc_ends(block,a,b,tol)
+                result=_fit_arc_ends(block,a,b,tol,paso_mm)
                 if result:
                     bulge,max_error,rms,sweep=result
                     # Priorizar una primitiva circular cuando varios lados
@@ -165,14 +202,19 @@ def ajustar_tramos_cad(vertices_px, raw_px, vertices_mm, raw_mm):
         j,bulge=nxt[i]
         segments.append((i,j,bulge))
         i=j
-    if not any(abs(b)>.001 for _,_,b in segments):return None
+    if len(segments) < 3:
+        return None
+    if not any(abs(b)>.001 for _,_,b in segments) and (paso_mm is None or len(segments) >= n):
+        return None
     output=[]
     ring=[]
     for i,j,bulge in segments:
         a,b=pts[i],pts[j]
         output.append((float(a[0]),float(a[1]),float(bulge)))
-        ring.append(_arc_samples(a,b,bulge,18 if abs(bulge)>.001 else 2))
+        ring.append(_arc_samples(a,b,bulge,18 if abs(bulge)>.001 else 2)[:-1])
     represented=np.vstack(ring)
+    if paso_mm is not None and not LinearRing(represented).is_simple:
+        return None
     area_fit=abs(float(cv2.contourArea(represented.astype(np.float32))))
     area_raw=abs(float(cv2.contourArea(raw.astype(np.float32))))
     # Tolerancia global de área 1.8% y desviación de dimensiones 0.25 mm.

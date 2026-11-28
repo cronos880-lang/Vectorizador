@@ -12,9 +12,11 @@ import math
 import cv2
 import numpy as np
 
-from motor.marcadores_a4 import calibracion_marcadores, detectar_marcadores
+from motor.agujeros_adicionales import _ya_existe, recuperar_agujeros
+from motor.huecos_multiparte import restaurar_huecos_sobre_papel
+from motor.marcadores_a4 import PAGE_H_MM, PAGE_W_MM, calibracion_marcadores, detectar_marcadores
 from motor.vectorizar import decodificar
-from motor.filtrado_geometrico import podar_lineas_espurias, contorno_dudoso
+from motor.filtrado_geometrico import contorno_dudoso, podar_lineas_espurias, tramos_plantilla
 from motor.reconstruccion import ajustar_circulo, borde_hueco, evidencia_hueco, referencia_fondo
 
 PIXELS_MM = 5.0
@@ -59,7 +61,7 @@ def _preparar(foto: bytes, numero: int, umbral: int) -> dict:
     gris = cv2.cvtColor(imagen, cv2.COLOR_BGR2GRAY)
     mascara = _mascara_pieza(gris, umbral, marcadores.values())
     H = np.asarray(escala['proyectiva_automatica']['matriz'], dtype=np.float64)
-    return {'gris': gris, 'mascara': mascara, 'H': H, 'cal': escala,
+    return {'imagen': imagen, 'gris': gris, 'mascara': mascara, 'H': H, 'cal': escala,
             'marcadores': tuple(marcadores.values()),
             'dudosos': _huecos_opticos_dudosos(imagen, mascara)}
 
@@ -221,7 +223,79 @@ def _aislar_pieza_unida(mascara: np.ndarray) -> tuple[np.ndarray, int]:
     return cv2.compare(etiquetas, principal + 1, cv2.CMP_EQ), len(restos)
 
 
-def _canvas(a: dict, b: dict, T: np.ndarray, error_mm: float = 0.):
+def _componer_fotos(imagenes: tuple[np.ndarray, np.ndarray],
+                   coberturas: tuple[np.ndarray, np.ndarray]) -> np.ndarray:
+    """Escoge la vista más alejada de su recorte, sin transparencia ni máscara CAD."""
+    distancias = tuple(cv2.distanceTransform(c, cv2.DIST_L2, cv2.DIST_MASK_3)
+                       for c in coberturas)
+    elegir_segunda = cv2.compare(distancias[1], distancias[0], cv2.CMP_GT)
+    foto = cv2.copyTo(imagenes[1], elegir_segunda, imagenes[0].copy())
+    foto[cv2.bitwise_or(*coberturas) == 0] = (245, 245, 245)
+    return foto
+
+
+def _recuperados_en_vista(imagen: np.ndarray, mascara: np.ndarray):
+    bordes, jerarquia = cv2.findContours(mascara, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    if jerarquia is None:
+        return []
+    jerarquia = jerarquia[0]
+    exterior = max((i for i, h in enumerate(jerarquia) if h[3] < 0),
+                   key=lambda i: cv2.contourArea(bordes[i]))
+    # Excluir las perforaciones ya detectadas en esta vista al buscar candidatos.
+    contornos = [{'tipo': 'exterior', 'puntos': bordes[exterior].reshape(-1, 2).tolist()}]
+    contornos.extend({'tipo': 'interior', 'puntos': borde.reshape(-1, 2).tolist()}
+                     for borde, h in zip(bordes, jerarquia)
+                     if h[3] == exterior and len(borde) >= 3)
+    vector = recuperar_agujeros(imagen, {'contornos': contornos})
+    return [c for c in vector['contornos'] if c.get('origen_deteccion') == 'recuperado']
+
+
+def _confirmar_recuperados(
+    imagenes: tuple[np.ndarray, np.ndarray],
+    mascaras: tuple[np.ndarray, np.ndarray],
+    error_mm: float,
+) -> list[dict]:
+    # Buscar en cada foto por su cuenta para evitar candidatos generados en la costura.
+    primero, segundo = tuple(_recuperados_en_vista(i, m) for i, m in zip(imagenes, mascaras))
+    tolerancia = min(3.5, max(1.5, 2 * error_mm * PIXELS_MM))
+    resultado = []
+    for candidato in primero:
+        circulo = candidato['circulo']
+        origen, radio = np.asarray(circulo['centro_px']), circulo['radio_px']
+        compatibles = [
+            (float(np.linalg.norm(origen - c['circulo']['centro_px'])), i, c)
+            for i, c in enumerate(segundo)
+            if abs(c['circulo']['radio_px'] - radio) <= max(1., radio * .18)
+        ]
+        if not compatibles:
+            continue
+        distancia, i, coincidencia = min(compatibles, key=lambda match: match[0])
+        if distancia > tolerancia:
+            continue
+        segundo.pop(i)
+        destino = coincidencia['circulo']['centro_px']
+        centro = (origen + destino) / 2
+        radio_medio = (radio + coincidencia['circulo']['radio_px']) / 2
+        puntos = (np.asarray(candidato['puntos']) - origen) * (radio_medio / radio) + centro
+        resultado.append({
+            'tipo': 'interior', 'puntos': puntos.tolist(),
+            'area_px2': round(math.pi * radio_medio ** 2, 2),
+            'origen_deteccion': 'recuperado',
+            'circulo': {'centro_px': centro.tolist(), 'radio_px': radio_medio},
+        })
+    return resultado
+
+
+def _papel_proyectado(matriz: np.ndarray, cobertura: np.ndarray) -> np.ndarray:
+    esquinas = np.array([[0., 0.], [PAGE_W_MM, 0.],
+                         [PAGE_W_MM, PAGE_H_MM], [0., PAGE_H_MM]], np.float64)
+    proyeccion = cv2.perspectiveTransform(esquinas.reshape(-1, 1, 2), matriz)
+    papel = np.zeros_like(cobertura)
+    cv2.fillConvexPoly(papel, np.rint(proyeccion).astype(np.int32), 255)
+    return cv2.bitwise_and(papel, cobertura)
+
+
+def _canvas(a: dict, b: dict, T: np.ndarray, error_mm: float = 0., *, recuperar: bool = False):
     matrices = (a['H'], T @ b['H'])
     puntos = []
     for foto, matriz in zip((a, b), matrices):
@@ -254,22 +328,33 @@ def _canvas(a: dict, b: dict, T: np.ndarray, error_mm: float = 0.):
     # ausencia de material. Se reserva 1 mm de margen como zona no evaluable.
     radio = math.ceil(PIXELS_MM)
     kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radio + 1,) * 2)
-    coberturas = tuple(
-        cv2.erode(cv2.warpPerspective(np.full(x['gris'].shape, 255, np.uint8),
-                                      ajuste @ H, (ancho, alto), flags=cv2.INTER_NEAREST),
-                  kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    coberturas_foto = tuple(
+        cv2.warpPerspective(np.full(x['mascara'].shape, 255, np.uint8),
+                            ajuste @ H, (ancho, alto), flags=cv2.INTER_NEAREST)
         for x, H in zip((a, b), matrices)
     )
+    coberturas = tuple(cv2.erode(c, kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+                       for c in coberturas_foto)
     coincidente = np.count_nonzero(cv2.bitwise_and(*mascaras))
     total = np.count_nonzero(cv2.bitwise_or(*mascaras))
     if total < 1000 or coincidente / total < .20 or coincidente / total > .96:
         raise ValueError('Las fotografías no muestran dos partes complementarias de la misma pieza.')
     tolerancia = PIXELS_MM * max(.4, min(.8, 2 * error_mm))
     unida = _fusionar_vistas(mascaras, coberturas, tolerancia)
+    marcos = (ajuste, ajuste @ T)
+    tramos = tramos_plantilla(a.get('cal', {}).get('plantilla', ''))
+    lineas = tuple(
+        cv2.perspectiveTransform(tramos.reshape(-1, 1, 2), marco).reshape(-1, 2, 2)
+        if len(tramos) else None
+        for marco in marcos
+    )
     # El filtro tiene acceso a las observaciones de cada cámara antes de
     # fusionar. No se aplica apertura ni cierre a la geometría resultante.
     unida, filamentos = podar_lineas_espurias(
-        unida, PIXELS_MM, mascaras, coberturas)
+        unida, PIXELS_MM, mascaras, coberturas, lineas_plantilla=lineas)
+    papeles = tuple(_papel_proyectado(marco, c) for marco, c in zip(marcos, coberturas))
+    unida, huecos_papel = restaurar_huecos_sobre_papel(
+        unida, mascaras, coberturas, papeles, PIXELS_MM)
     dudosos = np.zeros_like(unida)
     for foto, H in zip((a, b), matrices):
         for borde in foto.get('dudosos', ()):
@@ -277,12 +362,25 @@ def _canvas(a: dict, b: dict, T: np.ndarray, error_mm: float = 0.):
             if np.isfinite(proyeccion).all():
                 cv2.drawContours(dudosos, [np.rint(proyeccion).astype(np.int32)],
                                  -1, 255, cv2.FILLED)
-    return unida, coincidente / total, filamentos, dudosos
+    fotos = tuple(
+        cv2.warpPerspective(foto['imagen'], ajuste @ H, (ancho, alto),
+                            flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        for foto, H in zip((a, b), matrices)
+    )
+    mosaico = _componer_fotos(fotos, coberturas_foto)
+    recuperados = []
+    if recuperar:
+        # La extensión de píxeles durante la interpolación solo asegura
+        # muestras válidas junto al borde de la toma.
+        for foto, cobertura in zip(fotos, coberturas_foto):
+            foto[cobertura == 0] = (245, 245, 245)
+        recuperados = _confirmar_recuperados(fotos, mascaras, error_mm)
+    return unida, coincidente / total, filamentos, dudosos, mosaico, recuperados, huecos_papel
 
 
 def _contornos(mascara: np.ndarray, dudosos: np.ndarray | None = None) -> list[dict]:
     bordes, jerarquia = cv2.findContours(
-        mascara, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+        mascara, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     if jerarquia is None:
         raise ValueError('No se obtuvo una silueta cerrada después de unir las fotos.')
     jerarquia = jerarquia[0]
@@ -309,10 +407,10 @@ def _contornos(mascara: np.ndarray, dudosos: np.ndarray | None = None) -> list[d
         item = {
             'tipo': 'exterior' if i == exterior[0] else 'interior',
             'puntos': aprox.astype(float).tolist(),
+            'borde_px': curva.reshape(-1, 2).tolist(),
             'area_px2': round(float(cv2.contourArea(curva)), 2),
         }
         if muestras is not None:
-            item['borde_px'] = curva.reshape(-1, 2).tolist()
             item['muestras_hueco_px'] = muestras.tolist()
             optico = False
             if dudosos is not None:
@@ -335,7 +433,9 @@ def _contornos(mascara: np.ndarray, dudosos: np.ndarray | None = None) -> list[d
     return resultado
 
 
-def unir_dos_fotos(foto1: bytes, foto2: bytes, umbral: int = 120) -> dict:
+def unir_dos_fotos(
+    foto1: bytes, foto2: bytes, umbral: int = 120, *, recuperar: bool = False,
+) -> dict:
     if not isinstance(umbral, int) or not 70 <= umbral <= 170:
         raise ValueError('Contraste de unión fuera de rango (70-170).')
     a = _preparar(foto1, 1, umbral)
@@ -343,25 +443,45 @@ def unir_dos_fotos(foto1: bytes, foto2: bytes, umbral: int = 120) -> dict:
     if a['cal']['plantilla'] != b['cal']['plantilla']:
         raise ValueError('Ambas fotografías deben utilizar la misma versión de plantilla A4.')
     T, coincidencias, error = _alinear_pieza(a, b)
-    mascara, cobertura, filamentos, marcas_opticas = _canvas(a, b, T, error)
+    a.pop('gris')
+    b.pop('gris')
+    mascara, cobertura, filamentos, marcas_opticas, mosaico, candidatos, huecos_papel = _canvas(
+        a, b, T, error, recuperar=recuperar)
     mascara, motas = _aislar_pieza_unida(mascara)
     loops = _contornos(mascara, marcas_opticas)
+    exterior = np.asarray(loops[0]['puntos'], np.float32)
+    recuperados = 0
+    for candidato in candidatos:
+        if len(loops) >= 100:
+            break
+        (cx, cy), r = candidato['circulo']['centro_px'], candidato['circulo']['radio_px']
+        if (cv2.pointPolygonTest(exterior, (cx, cy), True) < 1.90 * r + 1.5
+                or _ya_existe({'contornos': loops}, cx, cy, r)):
+            continue
+        loops.append(candidato)
+        cv2.circle(mascara, (round(cx), round(cy)), round(r), 0, cv2.FILLED)
+        recuperados += 1
     dudosos = sum(bool(x.get('revision_recomendada')) for x in loops)
     fondo = np.where(mascara > 0, 30, 250).astype(np.uint8)
     fondo = cv2.cvtColor(fondo, cv2.COLOR_GRAY2BGR)
     ok, png = cv2.imencode('.png', fondo, [cv2.IMWRITE_PNG_COMPRESSION, 6])
-    if not ok:
+    ok_foto, jpeg = cv2.imencode('.jpg', mosaico, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    if not (ok and ok_foto):
         raise ValueError('No se pudo crear la vista unificada.')
     data_url = 'data:image/png;base64,' + base64.b64encode(png).decode('ascii')
+    foto_url = 'data:image/jpeg;base64,' + base64.b64encode(jpeg).decode('ascii')
     ys, xs = np.nonzero(mascara)
     return {
-        'contornos': loops, 'silueta_png': data_url, 'imagen_png': data_url,
+        'contornos': loops, 'silueta_png': data_url,
+        # Nombre histórico de la respuesta. El formato real figura en la URL.
+        'imagen_png': foto_url,
         'bbox_px': [int(xs.min()), int(ys.min()),
                     int(xs.max()-xs.min()+1), int(ys.max()-ys.min()+1)],
         'ancho_imagen': int(mascara.shape[1]),
         'alto_imagen': int(mascara.shape[0]),
         'modo': 'multiparte', 'origen_multiparte': True,
-        'umbral': umbral, 'recorte': None, 'agujeros_recuperados': 0,
+        'umbral': umbral, 'recorte': None, 'recuperar': recuperar,
+        'agujeros_recuperados': recuperados,
         'calibracion': {
             'estado': 'detectada', 'metodo': 'union_metrica_dos_fotos',
             'px_mm_x': PIXELS_MM, 'px_mm_y': PIXELS_MM,
@@ -376,6 +496,7 @@ def unir_dos_fotos(foto1: bytes, foto2: bytes, umbral: int = 120) -> dict:
                         'agujeros, letras/texturas y cotas antes de exportar o fabricar. '
                         f'Error de alineación {error:.2f} mm (no es el error dimensional real). '
                         f'Prolongaciones falsas eliminadas: {len(filamentos)}. '
+                        f'Huecos reconciliados sobre papel: {huecos_papel}. '
                         f'Huecos a revisar: {dudosos}.'),
             'solucion': 'Corrige los contornos en Editar CAD si hay agujeros o trazos espurios.',
         },
@@ -383,6 +504,7 @@ def unir_dos_fotos(foto1: bytes, foto2: bytes, umbral: int = 120) -> dict:
             'coincidencias': coincidencias, 'error_alineacion_mm': round(error, 3),
             'prolongaciones_descartadas': len(filamentos),
             'motas_aisladas_descartadas': motas,
+            'huecos_papel_reconciliados': huecos_papel,
             'huecos_revision': dudosos,
             'cobertura_comun': round(float(cobertura), 4),
             'ancho_aproximado_mm': round((xs.max()-xs.min()) / PIXELS_MM, 2),
