@@ -627,6 +627,7 @@ body:has(#cadbar[style*="flex"]) .avFloatStatus{left:170px}
     <div class="mini dim" id="dims">Sin vectorizar</div>
     <div class="mini" id="geomInfo">Aún no se ha detectado geometría</div>
     <div class="mini" id="scaleInfo">Escala pendiente</div><div class="mini" id="diagnosticInfo" role="status" style="margin-top:6px;color:#e4c78a"></div>
+    <div class="mini" id="multiReviewInfo" style="color:#ffb365" hidden>Los contornos interiores ámbar discontinuos requieren revisión: pueden ser reflejos, marcas o agujeros reales. Comprueba en Editar CAD antes de fabricar.</div>
     <details id="manualPanel" style="margin-top:11px">
       <summary>Ajuste de escala (opcional)</summary>
       <div class="mini">Solo si la foto no permite detectar ambas reglas o si necesitas corregir una medida real. Valores en píxeles por milímetro.</div>
@@ -679,6 +680,7 @@ body:has(#cadbar[style*="flex"]) .avFloatStatus{left:170px}
         <summary>2. Fotografía, escala y vectorización</summary>
         <ul>
           <li><strong>Importar foto:</strong> elige una imagen JPG/PNG o arrástrala al área de trabajo. Puedes usar las fotos guardadas en el programa.</li>
+          <li><strong>Comprobación de geometría:</strong> las prolongaciones estrechas que aparecen en una sola fotografía y están contradichas por otra toma se descartan. Si un hueco pequeño es irregular, se marca con un contorno ámbar discontinuo para comprobarlo; no se elimina automáticamente y puede editarse en CAD.</li>
           <li><strong>Unir 2 fotos (pieza grande):</strong> importa dos JPG/PNG que muestren partes solapadas de la misma pieza. Cada fotografía debe mostrar al menos tres marcadores de la plantilla A4 V2/V2.1, impresa al 100 %. Puedes girar la pieza entre las tomas. La aplicación calcula una silueta rectificada conjunta; comprueba la unión, los huecos, las letras y las cotas en Editar CAD antes de exportar DXF o STL.</li>
           <li><strong>Vectorizar:</strong> identifica contorno exterior, agujeros y ranuras. Comprueba el resultado sobre la fotografía.</li>
           <li><strong>Contraste:</strong> modifica la detección; <strong>Recuperar agujeros pequeños</strong> intenta localizar perforaciones omitidas, pero debes revisar los posibles falsos positivos.</li>
@@ -869,8 +871,13 @@ function redraw(){ctx.clearRect(0,0,cv.width,cv.height);if(cad.active){cadDraw()
   for(const loop of state.vector.contornos){const p=loop.puntos;if(!p.length)continue;
    ctx.beginPath();if(loop.circulo){const {centro_px:c,radio_px:r}=loop.circulo;ctx.arc(c[0],c[1],r,0,Math.PI*2)}
    else {ctx.moveTo(p[0][0],p[0][1]);for(let i=1;i<p.length;i++)ctx.lineTo(p[i][0],p[i][1]);ctx.closePath()}
-   ctx.globalAlpha=Number(document.getElementById('comparisonAlpha')?.value??100)/100;ctx.setLineDash([]);ctx.strokeStyle=loop.origen_deteccion==='recuperado'?'#65caff':loop.tipo==='interior'?'#ffbe67':'#39e390';ctx.stroke()
+   ctx.globalAlpha=Number(document.getElementById('comparisonAlpha')?.value??100)/100;
+   ctx.setLineDash(loop.revision_recomendada?[5/s,4/s]:[]);
+   ctx.strokeStyle=loop.revision_recomendada?'#ff9b37':loop.origen_deteccion==='recuperado'?'#65caff':loop.tipo==='interior'?'#ffbe67':'#39e390';
+   ctx.stroke()
   }ctx.restore()}
+ const dudosos=state.vector?.contornos?.filter(x=>x.revision_recomendada).length||0;
+ $('multiReviewInfo').hidden=!dudosos;
  if(state.crop){ctx.save();ctx.setLineDash([10,6]);ctx.strokeStyle='#ffdb80';ctx.lineWidth=2;
   const [x0,y0,x1,y1]=state.crop;ctx.strokeRect(ox+x0*s,oy+y0*s,(x1-x0)*s,(y1-y0)*s);ctx.restore()}
  if(state.cropPts.length){ctx.save();ctx.strokeStyle='#ffda75';ctx.lineWidth=2;
@@ -959,7 +966,8 @@ async function unirFotosMultiparte(ficheros){
   $('cadToggle').style.display='block';$('cadToggle').textContent='Editar CAD';
   $('viewPill').textContent='Vista unificada A4 · revisar perímetro y agujeros';
   $('diagnosticInfo').textContent=resultado.diagnostico?.mensaje||'Unión realizada; revisa las medidas.';
-  $('geomInfo').textContent=(resultado.contornos.length-1)+' huecos detectados · por revisar';
+  const dudosos=resultado.contornos.filter(c=>c.revision_recomendada).length;
+  $('geomInfo').textContent=(resultado.contornos.length-1)+' huecos detectados'+(dudosos?' · '+dudosos+' candidatos ámbar a revisar':'');
   if(resultado.silueta_png){
    const b=new Image();b.onload=()=>{state.binary=b;redraw()};b.src=resultado.silueta_png;
   }
