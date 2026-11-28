@@ -1,6 +1,7 @@
 """Vectorizador V2.0.26: calibración proyectiva con marcadores A4 V2 y retrocompatibilidad."""
 from pathlib import Path
 import math
+import cv2
 import json
 import os
 import hashlib
@@ -133,6 +134,28 @@ def abrir_carpeta(tipo:Literal['fotos','dxf','stl']):
     except (OSError,FileNotFoundError) as e:
         raise HTTPException(503,f'No se pudo abrir el explorador de archivos: {e}. Carpeta: {destino}') from e
     return {'abierta':True,'carpeta':str(destino)}
+
+@app.post('/api/vectorizar-multiparte')
+async def vectorizar_multiparte(
+        fotos: list[UploadFile] = File(...),
+        umbral: int = Form(120)):
+    """Reconstruye dos vistas parciales sin guardar los JPEG originales."""
+    from motor.multiparte import unir_dos_fotos
+    if len(fotos) != 2:
+        raise HTTPException(422, 'Selecciona exactamente dos fotografías JPG o PNG.')
+    if any(f.content_type not in {'image/jpeg', 'image/png'} for f in fotos):
+        raise HTTPException(422, 'Las dos fotografías deben ser JPG o PNG.')
+    raw = []
+    for i, foto in enumerate(fotos, 1):
+        content = await foto.read(MAX_FILE + 1)
+        if len(content) > MAX_FILE:
+            raise HTTPException(413, f'La foto {i} supera el máximo de 20 MB.')
+        raw.append(content)
+    try:
+        return unir_dos_fotos(raw[0], raw[1], umbral)
+    except (ValueError, TypeError, cv2.error) as e:
+        raise HTTPException(422, f'No se pudieron unir las fotografías: {e}') from e
+
 
 @app.post('/api/vectorizar')
 async def vectorizar(archivo:UploadFile=File(...),umbral:int=Form(120),recorte:str=Form(''), recuperar:bool=Form(True)):
