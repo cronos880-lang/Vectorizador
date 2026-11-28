@@ -18,6 +18,119 @@ def silueta_binaria(roi_gray: np.ndarray, umbral: int) -> np.ndarray:
     return cv2.morphologyEx(mask,cv2.MORPH_OPEN,np.ones((2,2),np.uint8))
 
 
+def borde_hueco(mascara: np.ndarray, contorno: np.ndarray):
+    """Mide el componente vacío y las transiciones material/vacío a medio píxel."""
+    x, y, ancho, alto = cv2.boundingRect(contorno)
+    origen = np.array([x, y], np.int32)
+    region = np.zeros((alto, ancho), np.uint8)
+    cv2.drawContours(region, [contorno - origen], -1, 1, cv2.FILLED)
+    vacio = (region != 0) & (mascara[y:y+alto, x:x+ancho] == 0)
+    cantidad, etiquetas, stats, _ = cv2.connectedComponentsWithStats(
+        vacio.astype(np.uint8), connectivity=4)
+    if cantidad < 2:
+        return None
+    indice = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+    vacio = etiquetas == indice
+    if stats[indice, cv2.CC_STAT_AREA] < 9:
+        return None
+    bordes, _ = cv2.findContours(vacio.astype(np.uint8), cv2.RETR_EXTERNAL,
+                                  cv2.CHAIN_APPROX_NONE)
+    borde = bordes[0]
+    if cv2.contourArea(borde) < 3:
+        return None
+    # Una isla de material dentro del hueco no pertenece a su perímetro exterior.
+    vacio_mask = np.zeros_like(region)
+    cv2.drawContours(vacio_mask, [borde], -1, 1, cv2.FILLED)
+    filas_h, cols_h = np.nonzero(vacio_mask[:, 1:] != vacio_mask[:, :-1])
+    filas_v, cols_v = np.nonzero(vacio_mask[1:, :] != vacio_mask[:-1, :])
+    muestras = np.vstack((np.column_stack((cols_h + .5, filas_h)),
+                          np.column_stack((cols_v, filas_v + .5))))
+    return borde + origen, muestras + origen
+
+
+def ajustar_circulo(puntos: np.ndarray, paso: float):
+    """Ajusta una circunferencia con cobertura completa y error de raster acotado."""
+    puntos = np.asarray(puntos, dtype=float)
+    if not (puntos.ndim == 2 and puntos.shape[1] == 2 and 24 <= len(puntos) <= 40000
+            and np.isfinite(puntos).all() and math.isfinite(paso) and paso > 0):
+        return None
+    media = puntos.mean(axis=0)
+    relativos = puntos - media
+    sistema = np.column_stack((2 * relativos, np.ones(len(puntos))))
+    try:
+        solucion, _, rango, _ = np.linalg.lstsq(sistema, np.sum(relativos**2, axis=1),
+                                                rcond=None)
+    except np.linalg.LinAlgError:
+        return None
+    if rango != 3:
+        return None
+    centro = solucion[:2] + media
+    vectores = puntos - centro
+    radios = np.linalg.norm(vectores, axis=1)
+    radio = float(radios.mean())
+    if radio < 4 * paso:
+        return None
+    residuo = np.abs(radios - radio)
+    if (np.sqrt(np.mean(residuo**2)) > min(.48 * paso, .065 * radio)
+            or np.max(residuo) > min(.95 * paso, .135 * radio)):
+        return None
+    angulos = np.sort(np.arctan2(vectores[:, 1], vectores[:, 0]))
+    if np.max(np.diff(angulos, append=angulos[0] + 2 * np.pi)) > np.pi / 4:
+        return None
+    return centro, radio
+
+
+def referencia_fondo(imagen: np.ndarray, exterior: np.ndarray):
+    """Muestrea papel/fondo inmediatamente fuera de la silueta cerrada."""
+    x, y, ancho, alto = cv2.boundingRect(exterior)
+    margen = int(np.clip(min(ancho, alto) * .07, 5, 26))
+    x0, y0 = max(0, x - margen), max(0, y - margen)
+    region = imagen[y0:y+alto+margen, x0:x+ancho+margen]
+    relleno = np.zeros(region.shape[:2], np.uint8)
+    cv2.drawContours(relleno, [exterior - np.array([x0, y0], np.int32)], -1, 1, cv2.FILLED)
+    anillo = cv2.dilate(relleno, np.ones((2*margen+1, 2*margen+1), np.uint8))
+    inmediato = cv2.dilate(relleno, np.ones((5, 5), np.uint8))
+    muestras = region[(anillo > 0) & (inmediato == 0)]
+    if len(muestras) < 30:
+        return None
+    muestras = muestras[::max(1, len(muestras) // 4096)]
+    lab = cv2.cvtColor(muestras.reshape(1, -1, 3), cv2.COLOR_BGR2LAB)[0].astype(float)
+    # Usar el fondo claro y excluir sombras y suciedad junto al perfil.
+    lab = lab[lab[:, 0] >= np.percentile(lab[:, 0], 30)]
+    return np.median(lab, axis=0), np.percentile(lab, [10, 90], axis=0)
+
+
+def evidencia_hueco(imagen: np.ndarray, borde: np.ndarray, fondo) -> str:
+    """Compara el interior con el fondo visible. Una sola vista puede ser ambigua."""
+    if fondo is None:
+        return 'dudoso'
+    x, y, ancho, alto = cv2.boundingRect(borde)
+    mascara = np.zeros((alto, ancho), np.uint8)
+    cv2.drawContours(mascara, [borde - np.array([x, y], np.int32)], -1, 1, cv2.FILLED)
+    nucleo = cv2.erode(mascara, np.ones((3, 3), np.uint8),
+                       borderType=cv2.BORDER_CONSTANT, borderValue=0)
+    muestras = imagen[y:y+alto, x:x+ancho][(nucleo if np.count_nonzero(nucleo) >= 9
+                                          else mascara) != 0]
+    if len(muestras) < 9:
+        return 'dudoso'
+    muestras = muestras[::max(1, len(muestras) // 2048)]
+    lab = cv2.cvtColor(muestras.reshape(1, -1, 3), cv2.COLOR_BGR2LAB)[0].astype(float)
+    tono, limites = fondo
+    dispersion_croma = float(np.linalg.norm(limites[1, 1:] - limites[0, 1:]))
+    distancias = np.linalg.norm(lab[:, 1:] - tono[1:], axis=1)
+    luz_baja, luz_alta = np.percentile(lab[:, 0], [10, 90])
+    # El brillo más alto que el fondo o un color claramente incompatible
+    # aportan evidencia positiva de superficie. Una sombra solo pide revisión.
+    if (dispersion_croma < 12 and np.percentile(distancias, 20) > 22
+            or luz_baja > limites[1, 0] + 28):
+        return 'superficie'
+    if (np.median(distancias) > max(10, dispersion_croma)
+            or luz_baja < limites[0, 0] - 28
+            or luz_alta - luz_baja > max(22, limites[1, 0] - limites[0, 0] + 12)):
+        return 'dudoso'
+    return 'compatible'
+
+
 def _raw_index(poly, raw):
     """Indices reales de los puntos RDP en el contorno CHAIN_APPROX_NONE."""
     d={tuple(map(int,p)): i for i,p in enumerate(raw)}

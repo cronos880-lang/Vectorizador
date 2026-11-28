@@ -925,8 +925,10 @@ async function vectorizar(){if(!state.file||state.busy)return;
  if(cad.dirty&&!confirm('Volver a vectorizar descartará las ediciones CAD. ¿Continuar?'))return;
  cadDisable();state.busy=true;buttons();setProgress(18,'Detectando pieza y reglas automáticamente...');try{const fd=new FormData();fd.append('archivo',state.file);fd.append('umbral',$('threshold').value);fd.append('recuperar',$('recoverHoles').checked?'true':'false');if(state.crop)fd.append('recorte',JSON.stringify(state.crop));
  const r=await fetch('/api/vectorizar',{method:'POST',body:fd});const d=await r.json();if(!r.ok)throw Error(d.detail||'No se puede vectorizar.');state.vector=d;state.scale=d.calibracion;state.manual=null;state.binary=null;if(d.silueta_png){const b=new Image();b.onload=()=>{state.binary=b;redraw()};b.src=d.silueta_png;}
- $('viewPill').textContent='Contornos automáticos · DXF';$('cadToggle').style.display='block';$('cadToggle').textContent='Editar CAD';$('diagnosticInfo').textContent=d.diagnostico?.mensaje||'';const cs=d.contornos.filter(x=>x.circulo).length;const holes=d.contornos.filter(x=>x.tipo==='interior').length;
- $('geomInfo').textContent=`${holes} orificio(s) · ${cs} círculo(s) CAD`;
+ $('viewPill').textContent='Contornos automáticos · DXF';$('cadToggle').style.display='block';$('cadToggle').textContent='Editar CAD';$('diagnosticInfo').textContent=d.diagnostico?.mensaje||'';
+ const holes=d.contornos.filter(x=>x.tipo==='interior').length;
+ const descartadas=d.regiones_superficiales_descartadas||0;
+ $('geomInfo').textContent=`${holes} hueco(s) detectado(s)`+(descartadas?` · ${descartadas} región(es) superficial(es) descartada(s)`:'');
  $('recoveryInfo').textContent=d.agujeros_recuperados>0?`+ ${d.agujeros_recuperados} agujero(s) recuperado(s) · comprueba que no sean reflejos`:($('recoverHoles').checked?'No se han añadido agujeros adicionales.':'Recuperación desactivada: solo detección clásica.');
  if(state.scale.px_mm_x)$('manualX').value=state.scale.px_mm_x.toFixed(4);if(state.scale.px_mm_y)$('manualY').value=state.scale.px_mm_y.toFixed(4);
  setProgress(100,'Silueta y geometría CAD procesadas');updateScale();

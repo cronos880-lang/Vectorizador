@@ -15,23 +15,26 @@ import numpy as np
 from motor.marcadores_a4 import calibracion_marcadores, detectar_marcadores
 from motor.vectorizar import decodificar
 from motor.filtrado_geometrico import podar_lineas_espurias, contorno_dudoso
+from motor.reconstruccion import ajustar_circulo, borde_hueco, evidencia_hueco, referencia_fondo
 
 PIXELS_MM = 5.0
 MAX_CANVAS_PIXELS = 12_000_000
 
 
-def _mascara_pieza(gris: np.ndarray, umbral: int) -> np.ndarray:
+def _mascara_pieza(gris: np.ndarray, umbral: int, marcadores=()) -> np.ndarray:
     """Aceptar la pieza aunque salga de la foto, descartando ruido y marcadores."""
-    limite = max(70, min(115, int(umbral) - 35))
-    mascara = np.uint8(cv2.GaussianBlur(gris, (3, 3), 0) < limite) * 255
-    mascara = cv2.morphologyEx(
-        mascara, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
-    cantidad, etiquetas, estadisticas, _ = cv2.connectedComponentsWithStats(mascara, 8)
+    mascara = cv2.compare(gris, int(umbral), cv2.CMP_LT)
+    # Se excluye únicamente la tinta de marcadores realmente visibles. Un
+    # marcador oculto por la pieza no indica ausencia de material en su lugar.
+    for esquinas in marcadores:
+        cv2.fillConvexPoly(mascara, np.rint(esquinas).astype(np.int32), 0)
+    cantidad, etiquetas, estadisticas, _ = cv2.connectedComponentsWithStats(
+        mascara, connectivity=8)
     alto, ancho = gris.shape
     candidatos = []
     for i in range(1, cantidad):
         x, y, w, h, area = map(int, estadisticas[i])
-        if area < max(4000, int(alto * ancho * .025)):
+        if area < max(64, int(alto * ancho * .001)):
             continue
         lados = sum((x <= 1, y <= 1, x + w >= ancho - 1, y + h >= alto - 1))
         if lados >= 3:
@@ -54,29 +57,89 @@ def _preparar(foto: bytes, numero: int, umbral: int) -> dict:
             + escala.get('descripcion', '')
         )
     gris = cv2.cvtColor(imagen, cv2.COLOR_BGR2GRAY)
-    mascara = _mascara_pieza(gris, umbral)
+    mascara = _mascara_pieza(gris, umbral, marcadores.values())
     H = np.asarray(escala['proyectiva_automatica']['matriz'], dtype=np.float64)
-    return {'gris': gris, 'mascara': mascara, 'H': H, 'cal': escala}
+    return {'gris': gris, 'mascara': mascara, 'H': H, 'cal': escala,
+            'marcadores': tuple(marcadores.values()),
+            'dudosos': _huecos_opticos_dudosos(imagen, mascara)}
+
+
+def _huecos_opticos_dudosos(imagen: np.ndarray, mascara: np.ndarray) -> list[np.ndarray]:
+    bordes, jerarquia = cv2.findContours(mascara, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    interiores = [i for i, h in enumerate(jerarquia[0]) if h[3] >= 0]
+    if not interiores:
+        return []
+    exterior = max((i for i, h in enumerate(jerarquia[0]) if h[3] < 0),
+                   key=lambda i: cv2.contourArea(bordes[i]))
+    fondo = referencia_fondo(imagen, bordes[exterior])
+    dudosos = []
+    for i in interiores:
+        # El contorno de OpenCV incluye parte del material adyacente.
+        # Los ópticos se evalúan con el componente vacío medido.
+        if jerarquia[0][i, 3] != exterior or cv2.contourArea(bordes[i]) < 12:
+            continue
+        medicion = borde_hueco(mascara, bordes[i])
+        if medicion is not None and evidencia_hueco(imagen, medicion[0], fondo) != 'compatible':
+            dudosos.append(medicion[0])
+    return dudosos
+
+
+def _mascara_para_rasgos(foto: dict) -> np.ndarray:
+    bordes, _ = cv2.findContours(foto['mascara'], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    silueta = np.zeros_like(foto['mascara'])
+    cv2.drawContours(silueta, bordes, -1, 255, cv2.FILLED)
+    for esquinas in foto.get('marcadores', ()):
+        cv2.fillConvexPoly(silueta, np.rint(esquinas).astype(np.int32), 0)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
+    return cv2.erode(silueta, kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0)
+
+
+def _ajuste_rigido(origen: np.ndarray, destino: np.ndarray) -> np.ndarray:
+    """Ajuste ortogonal por mínimos cuadrados que conserva las distancias A4."""
+    centro0 = origen.mean(axis=0)
+    centro1 = destino.mean(axis=0)
+    u, _, vt = np.linalg.svd((origen - centro0).T @ (destino - centro1))
+    signo = np.linalg.det(vt.T @ u.T)
+    rotacion = vt.T @ np.diag([1., np.sign(signo)]) @ u.T
+    return np.column_stack((rotacion, centro1 - rotacion @ centro0))
 
 
 def _alinear_pieza(a: dict, b: dict) -> tuple[np.ndarray, int, float]:
-    """RANSAC en MILÍMETROS, con rasgos SOLO de la pieza y control de escala."""
+    """Corresponder rasgos de la pieza y comprobar una unión rígida métrica."""
     if not hasattr(cv2, 'SIFT_create'):
         raise ValueError('El OpenCV instalado no dispone de SIFT para unir fotografías.')
     detector = cv2.SIFT_create(nfeatures=6500, contrastThreshold=.01)
-    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9))
-    k1, d1 = detector.detectAndCompute(
-        a['gris'], cv2.erode(a['mascara'], kernel))
-    k2, d2 = detector.detectAndCompute(
-        b['gris'], cv2.erode(b['mascara'], kernel))
-    if d1 is None or d2 is None:
+    k1, d1 = detector.detectAndCompute(a['gris'], _mascara_para_rasgos(a))
+    k2, d2 = detector.detectAndCompute(b['gris'], _mascara_para_rasgos(b))
+    if d1 is None or d2 is None or min(len(d1), len(d2)) < 2:
         raise ValueError('No hay suficientes detalles comunes para alinear las dos fotografías.')
-    parejas = cv2.BFMatcher(cv2.NORM_L2).knnMatch(d1, d2, k=2)
-    buenos = [p for p, q in parejas if p.distance < .75 * q.distance]
-    if len(buenos) < 9:
+    matcher = cv2.BFMatcher(cv2.NORM_L2)
+    parejas = matcher.knnMatch(d1, d2, k=2)
+    inversas = {
+        (p.trainIdx, p.queryIdx) for p, q in matcher.knnMatch(d2, d1, k=2)
+        if p.distance < .75 * q.distance
+    }
+    buenos = sorted(
+        (p for p, q in parejas
+         if p.distance < .75 * q.distance and (p.queryIdx, p.trainIdx) in inversas),
+        key=lambda p: p.distance,
+    )
+    # SIFT puede duplicar una posición con varias orientaciones. Cada
+    # ubicación debe contar una sola vez para validar la unión.
+    usados1, usados2 = set(), set()
+    origen, destino = [], []
+    for pareja in buenos:
+        p1, p2 = k1[pareja.queryIdx].pt, k2[pareja.trainIdx].pt
+        if p1 in usados1 or p2 in usados2:
+            continue
+        usados1.add(p1)
+        usados2.add(p2)
+        origen.append(p1)
+        destino.append(p2)
+    if len(origen) < 9:
         raise ValueError('Las fotos no comparten suficientes detalles de la pieza.')
-    origen = np.float32([k1[m.queryIdx].pt for m in buenos])
-    destino = np.float32([k2[m.trainIdx].pt for m in buenos])
+    origen = np.asarray(origen, dtype=np.float64)
+    destino = np.asarray(destino, dtype=np.float64)
     mm1 = cv2.perspectiveTransform(origen.reshape(-1, 1, 2), a['H']).reshape(-1, 2)
     mm2 = cv2.perspectiveTransform(destino.reshape(-1, 1, 2), b['H']).reshape(-1, 2)
     T, inliers = cv2.estimateAffinePartial2D(
@@ -85,13 +148,19 @@ def _alinear_pieza(a: dict, b: dict) -> tuple[np.ndarray, int, float]:
     if T is None or inliers is None:
         raise ValueError('La alineación no es geométricamente consistente.')
     indices = np.flatnonzero(inliers.ravel())
-    if len(indices) < 9 or len(indices) < len(buenos) * .14:
+    if len(indices) < 9 or len(indices) < len(origen) * .14:
         raise ValueError('Coincidencias insuficientes para unir las partes con seguridad.')
     escala = math.hypot(T[0, 0], T[1, 0])
     if not .97 <= escala <= 1.03:
         raise ValueError('Las escalas entre fotos difieren más del 3 %. Repite las tomas.')
-    if min(np.ptp(mm1[indices], axis=0)) < 18:
+    coincidencias = mm1[indices] - mm1[indices].mean(axis=0)
+    _, _, ejes = np.linalg.svd(coincidencias, full_matrices=False)
+    largo, ancho = np.ptp(coincidencias @ ejes.T, axis=0)
+    if largo < 18 or ancho < 5:
         raise ValueError('Las coincidencias están demasiado concentradas: se necesita más solape.')
+    # La similitud detecta discrepancias entre calibraciones. El resultado
+    # exportado utiliza solo rotación y traslación en los mm ya calibrados.
+    T = _ajuste_rigido(mm2[indices], mm1[indices])
     estimados = cv2.transform(mm2[indices].reshape(-1, 1, 2), T).reshape(-1, 2)
     error = float(np.sqrt(np.mean(np.sum((estimados - mm1[indices]) ** 2, axis=1))))
     if not math.isfinite(error) or error > .70:
@@ -99,18 +168,51 @@ def _alinear_pieza(a: dict, b: dict) -> tuple[np.ndarray, int, float]:
     return np.vstack((T, [0., 0., 1.])), len(indices), error
 
 
-def _canvas(a: dict, b: dict, T: np.ndarray):
+def _distancia_firmada(mascara: np.ndarray) -> np.ndarray:
+    interior = cv2.distanceTransform(mascara, cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    interior -= cv2.distanceTransform(
+        cv2.bitwise_not(mascara), cv2.DIST_L2, cv2.DIST_MASK_PRECISE)
+    return interior
+
+
+def _fusionar_vistas(
+    mascaras: tuple[np.ndarray, np.ndarray],
+    coberturas: tuple[np.ndarray, np.ndarray],
+    tolerancia: float,
+) -> np.ndarray:
+    """Reconciliar bordes coincidentes sin cortar las zonas de una sola vista."""
+    unida = cv2.bitwise_or(*mascaras)
+    diferencia = cv2.bitwise_xor(*mascaras)
+    comun = cv2.bitwise_and(*coberturas) > 0
+    contraste = (diferencia > 0) & comun
+    if not contraste.any():
+        return unida
+
+    distancia1, distancia2 = map(_distancia_firmada, mascaras)
+    proximos = (np.abs(distancia1) <= tolerancia) & (np.abs(distancia2) <= tolerancia)
+    # Una discrepancia grande o cercana al recorte puede ser una extensión
+    # conectada de la pieza. Conservar también su conexión con el solape.
+    discrepancia_lejana = (diferencia > 0) & ~(proximos & comun)
+    radio = math.ceil(tolerancia)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radio + 1,) * 2)
+    junto_a_discrepancia = cv2.dilate(discrepancia_lejana.astype(np.uint8), kernel) > 0
+    revisar = contraste & proximos & ~junto_a_discrepancia
+    unida[revisar & (distancia1 + distancia2 < 0)] = 0
+    return unida
+
+
+def _canvas(a: dict, b: dict, T: np.ndarray, error_mm: float = 0.):
     matrices = (a['H'], T @ b['H'])
     puntos = []
     for foto, matriz in zip((a, b), matrices):
-        ys, xs = np.nonzero(foto['mascara'])
-        extremos = np.array([
-            [xs.min(), ys.min()], [xs.max(), ys.min()],
-            [xs.max(), ys.max()], [xs.min(), ys.max()],
-        ], dtype=np.float64)
+        contornos, _ = cv2.findContours(
+            foto['mascara'], cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        extremos = np.concatenate(contornos).astype(np.float64)
         puntos.extend(cv2.perspectiveTransform(
             extremos.reshape(-1, 1, 2), matriz).reshape(-1, 2))
     bordes = np.asarray(puntos)
+    if not np.isfinite(bordes).all():
+        raise ValueError('La perspectiva de las fotos no produce un plano de trabajo válido.')
     inferior = bordes.min(axis=0) - 7.
     superior = bordes.max(axis=0) + 7.
     wh = np.ceil((superior - inferior) * PIXELS_MM).astype(int)
@@ -123,37 +225,42 @@ def _canvas(a: dict, b: dict, T: np.ndarray):
         [0, PIXELS_MM, -inferior[1] * PIXELS_MM],
         [0, 0, 1],
     ], dtype=np.float64)
-    máscaras = [
-        cv2.warpPerspective(x['mascara'], ajuste @ H, (ancho, alto),
-                            flags=cv2.INTER_NEAREST)
+    mascaras = tuple(
+        cv2.compare(cv2.warpPerspective(x['mascara'], ajuste @ H, (ancho, alto),
+                                        flags=cv2.INTER_LINEAR), 127, cv2.CMP_GT)
         for x, H in zip((a, b), matrices)
-    ]
-    coberturas = [
-        cv2.warpPerspective(np.full(x['gris'].shape, 255, np.uint8),
-                            ajuste @ H, (ancho, alto), flags=cv2.INTER_NEAREST)
+    )
+    # La falta de primer plano cerca de un borde de foto no demuestra
+    # ausencia de material. Se reserva 1 mm de margen como zona no evaluable.
+    radio = math.ceil(PIXELS_MM)
+    kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radio + 1,) * 2)
+    coberturas = tuple(
+        cv2.erode(cv2.warpPerspective(np.full(x['gris'].shape, 255, np.uint8),
+                                      ajuste @ H, (ancho, alto), flags=cv2.INTER_NEAREST),
+                  kernel, borderType=cv2.BORDER_CONSTANT, borderValue=0)
         for x, H in zip((a, b), matrices)
-    ]
-    coincidente = np.count_nonzero(cv2.bitwise_and(*máscaras))
-    total = np.count_nonzero(cv2.bitwise_or(*máscaras))
+    )
+    coincidente = np.count_nonzero(cv2.bitwise_and(*mascaras))
+    total = np.count_nonzero(cv2.bitwise_or(*mascaras))
     if total < 1000 or coincidente / total < .20 or coincidente / total > .96:
         raise ValueError('Las fotografías no muestran dos partes complementarias de la misma pieza.')
-    unida = cv2.bitwise_or(*máscaras)
-    # Primero rellenar solo poros ópticos <1 mm y después eliminar hilos
-    # o líneas de la mesa <1 mm, sin redondear intencionadamente esquinas.
-    k5 = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
-    unida = cv2.morphologyEx(unida, cv2.MORPH_CLOSE, k5)
-    unida = cv2.morphologyEx(unida, cv2.MORPH_OPEN, k5)
-    n, etiquetas, estadisticas, _ = cv2.connectedComponentsWithStats(unida, 8)
-    indice = 1 + np.argmax(estadisticas[1:, cv2.CC_STAT_AREA])
-    unida = np.uint8(etiquetas == indice) * 255
-    # Podar SOLO las ramificaciones lineales negadas por otra fotografía
-    # que realmente cubra la zona: nunca recortar perfiles sin evidencia.
+    tolerancia = PIXELS_MM * max(.4, min(.8, 2 * error_mm))
+    unida = _fusionar_vistas(mascaras, coberturas, tolerancia)
+    # El filtro tiene acceso a las observaciones de cada cámara antes de
+    # fusionar. No se aplica apertura ni cierre a la geometría resultante.
     unida, filamentos = podar_lineas_espurias(
-        unida, PIXELS_MM, tuple(máscaras), tuple(coberturas))
-    return unida, coincidente / total, filamentos
+        unida, PIXELS_MM, mascaras, coberturas)
+    dudosos = np.zeros_like(unida)
+    for foto, H in zip((a, b), matrices):
+        for borde in foto.get('dudosos', ()):
+            proyeccion = cv2.perspectiveTransform(borde.astype(np.float64), ajuste @ H)
+            if np.isfinite(proyeccion).all():
+                cv2.drawContours(dudosos, [np.rint(proyeccion).astype(np.int32)],
+                                 -1, 255, cv2.FILLED)
+    return unida, coincidente / total, filamentos, dudosos
 
 
-def _contornos(mascara: np.ndarray) -> list[dict]:
+def _contornos(mascara: np.ndarray, dudosos: np.ndarray | None = None) -> list[dict]:
     bordes, jerarquia = cv2.findContours(
         mascara, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     if jerarquia is None:
@@ -164,13 +271,19 @@ def _contornos(mascara: np.ndarray) -> list[dict]:
         raise ValueError('Las dos fotos no forman una sola pieza conectada.')
     indices = [exterior[0]] + [
         i for i, h in enumerate(jerarquia)
-        if h[3] == exterior[0] and cv2.contourArea(bordes[i]) >= 25.]
-    if len(indices) > 100:
-        raise ValueError('Demasiados huecos detectados. Ajusta el contraste y revisa la textura.')
+        if h[3] == exterior[0] and cv2.contourArea(bordes[i]) >= 8.]
     resultado = []
     for i in indices:
         curva = bordes[i]
+        muestras = None
+        if i != exterior[0]:
+            medicion = borde_hueco(mascara, curva)
+            if medicion is None:
+                continue
+            curva, muestras = medicion
         aprox = cv2.approxPolyDP(curva, .60, True).reshape(-1, 2)
+        if len(aprox) < 3 and muestras is not None:
+            continue
         if len(aprox) < 3 or len(aprox) > 40000:
             raise ValueError('Un contorno no admite una geometría CAD válida.')
         item = {
@@ -178,21 +291,27 @@ def _contornos(mascara: np.ndarray) -> list[dict]:
             'puntos': aprox.astype(float).tolist(),
             'area_px2': round(float(cv2.contourArea(curva)), 2),
         }
-        if i != exterior[0]:
-            if contorno_dudoso(curva, PIXELS_MM):
+        if muestras is not None:
+            item['borde_px'] = curva.reshape(-1, 2).tolist()
+            item['muestras_hueco_px'] = muestras.tolist()
+            optico = False
+            if dudosos is not None:
+                x, y, ancho, alto = cv2.boundingRect(curva)
+                region = np.zeros((alto, ancho), np.uint8)
+                cv2.drawContours(region, [curva - np.array([x, y], np.int32)],
+                                 -1, 1, cv2.FILLED)
+                optico = np.mean(dudosos[y:y+alto, x:x+ancho][region > 0] > 0) >= .6
+            if optico or contorno_dudoso(curva, PIXELS_MM):
                 item['revision_recomendada'] = True
-                item['motivo_revision'] = ('Hueco pequeño e irregular: podría ser '
-                                          'un reflejo o un detalle de la superficie.')
-            perimetro = cv2.arcLength(curva, True)
-            area = float(cv2.contourArea(curva))
-            (cx, cy), radio = cv2.minEnclosingCircle(curva)
-            if perimetro > 0 and 4 <= radio <= 250 and area > 40:
-                circularidad = 4 * math.pi * area / (perimetro ** 2)
-                dist = np.linalg.norm(curva.reshape(-1, 2) - [cx, cy], axis=1)
-                if circularidad > .82 and np.std(dist) / radio < .055:
-                    item['circulo'] = {'centro_px': [float(cx), float(cy)],
-                                       'radio_px': float(np.mean(dist))}
+                item['motivo_revision'] = ('El fondo del hueco difiere en al menos una toma.'
+                                           if optico else 'Hueco pequeño e irregular.')
+            circulo = ajustar_circulo(muestras, 1.)
+            if circulo is not None:
+                centro, radio = circulo
+                item['circulo'] = {'centro_px': centro.tolist(), 'radio_px': radio}
         resultado.append(item)
+        if len(resultado) > 100:
+            raise ValueError('Demasiados huecos detectados. Ajusta el contraste y revisa la textura.')
     return resultado
 
 
@@ -204,8 +323,8 @@ def unir_dos_fotos(foto1: bytes, foto2: bytes, umbral: int = 120) -> dict:
     if a['cal']['plantilla'] != b['cal']['plantilla']:
         raise ValueError('Ambas fotografías deben utilizar la misma versión de plantilla A4.')
     T, coincidencias, error = _alinear_pieza(a, b)
-    mascara, cobertura, filamentos = _canvas(a, b, T)
-    loops = _contornos(mascara)
+    mascara, cobertura, filamentos, marcas_opticas = _canvas(a, b, T, error)
+    loops = _contornos(mascara, marcas_opticas)
     dudosos = sum(bool(x.get('revision_recomendada')) for x in loops)
     fondo = np.where(mascara > 0, 30, 250).astype(np.uint8)
     fondo = cv2.cvtColor(fondo, cv2.COLOR_GRAY2BGR)
@@ -236,7 +355,7 @@ def unir_dos_fotos(foto1: bytes, foto2: bytes, umbral: int = 120) -> dict:
                         'agujeros, letras/texturas y cotas antes de exportar o fabricar. '
                         f'Error de alineación {error:.2f} mm (no es el error dimensional real). '
                         f'Prolongaciones falsas eliminadas: {len(filamentos)}. '
-                        f'Huecos pequeños a revisar: {dudosos}.'),
+                        f'Huecos a revisar: {dudosos}.'),
             'solucion': 'Corrige los contornos en Editar CAD si hay agujeros o trazos espurios.',
         },
         'union': {

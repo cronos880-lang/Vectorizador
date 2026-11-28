@@ -9,8 +9,9 @@ import base64
 from typing import Any
 import numpy as np
 import cv2
-from motor.reconstruccion import circulo_agujero, lineas_cad, silueta_binaria
-from motor.afinado_v13 import contorno_ajustado
+from motor.reconstruccion import (
+    borde_hueco, evidencia_hueco, lineas_cad, referencia_fondo, silueta_binaria,
+)
 
 MAX_PIXELS = 32_000_000
 
@@ -120,8 +121,7 @@ def extraer_contornos(imagen: np.ndarray, umbral:int=120, modo:str="precision", 
     """Detección de una pieza aislada con orificios y contorno exterior cerrado.
 
     El modo referencia reproduce la V0.1, sin alteraciones. En precisión se
-    detectan los huecos circulares por imagen y se conservan formas complejas
-    como polilíneas sin inventar caras ni rectas perfectas.
+    miden los bordes de los huecos antes de clasificarlos en el plano calibrado.
     """
     if modo not in ('referencia','precision'):
         raise ValueError('Modo de vectorización no reconocido.')
@@ -141,7 +141,8 @@ def extraer_contornos(imagen: np.ndarray, umbral:int=120, modo:str="precision", 
         # en el cuadrante superior izquierdo de la hoja.
         x0,y0,x1,y1=0,0,int(.97*w),int(.95*h)
     roi=gray[y0:y1,x0:x1]
-    mask=silueta_binaria(roi,umbral)
+    mask = (silueta_binaria(roi, umbral) if modo == 'referencia'
+            else cv2.compare(roi, umbral, cv2.CMP_LT))
     if exclusiones:
         # Marcadores V2: no confundirlos con piezas negras. Se excluyen solo
         # cuando realmente se han identificado sus cuatro esquinas ArUco.
@@ -164,49 +165,51 @@ def extraer_contornos(imagen: np.ndarray, umbral:int=120, modo:str="precision", 
         raise ValueError('No se encontró una pieza negra aislada. Delimita la pieza o ajusta el umbral.')
     area,etiqueta,x,y,ww,hh=max(candidatos)
     select=np.uint8(etiquetas==etiqueta)*255
-    if modo=='precision':
-        # Filtro mínimo: reduce ruido JPG sin sellar orificios.
-        limpia=cv2.medianBlur(select,3)
-        cb,_=cv2.findContours(select,cv2.RETR_CCOMP,cv2.CHAIN_APPROX_SIMPLE)
-        ca,_=cv2.findContours(limpia,cv2.RETR_CCOMP,cv2.CHAIN_APPROX_SIMPLE)
-        if len(ca)>=len(cb):select=limpia
-    contours,hierarchy=cv2.findContours(select,cv2.RETR_CCOMP,cv2.CHAIN_APPROX_SIMPLE)
-    # Muestras originales CHAIN_APPROX_NONE: solo se usan al reconstruir arcos
-    # durante la exportación, después de aplicar la calibración en mm.
-    dense,_=cv2.findContours(select,cv2.RETR_CCOMP,cv2.CHAIN_APPROX_NONE)
+    metodo = cv2.CHAIN_APPROX_SIMPLE if modo == 'referencia' else cv2.CHAIN_APPROX_NONE
+    contours,hierarchy=cv2.findContours(select,cv2.RETR_CCOMP,metodo)
     salida=[]
-    area_limite_agujero=max(22.0,float(area)*.001)
+    descartados = 0
+    origen = np.array([x0, y0], np.int32)
+    fondo = None
+    if modo == 'precision' and hierarchy is not None:
+        exterior = max((c for c, j in zip(contours, hierarchy[0]) if j[3] < 0),
+                       key=cv2.contourArea)
+        fondo = referencia_fondo(imagen, exterior + origen)
     if hierarchy is not None:
         for i,c in enumerate(contours):
-            a=abs(cv2.contourArea(c))
-            if a<15:continue
             interior=int(hierarchy[0,i,3])!=-1
-            if interior and modo=='precision' and a<area_limite_agujero:continue
+            muestras = None
+            evidencia = None
             if interior and modo=='precision':
-                # Un brillo unido casi al borde exterior no es una perforación
-                # fiable: rechazar interiores con pared aparente menor de 2.5px.
-                # Criterio topológico general, independiente de la pieza.
-                padre=int(hierarchy[0,i,3])
-                pared=min(cv2.pointPolygonTest(contours[padre],
-                         (float(pt[0][0]),float(pt[0][1])),True) for pt in c)
-                if pared<2.5:continue
+                medida = borde_hueco(select, c)
+                if medida is None:
+                    continue
+                c, muestras = medida
+                evidencia = evidencia_hueco(imagen, c + origen, fondo)
+                if evidencia == 'superficie':
+                    descartados += 1
+                    continue
+            a = cv2.contourArea(c)
+            if muestras is None and a < 15:
+                continue
             if modo=='referencia':
                 poly=cv2.approxPolyDP(c,.65,True).reshape(-1,2)
             else:
-                poly=lineas_cad(c,(x,y,ww,hh),interior=interior)
+                if interior:
+                    poly = cv2.approxPolyDP(c, .55, True).reshape(-1, 2)
+                else:
+                    poly = lineas_cad(cv2.approxPolyDP(c, .01, True), (x, y, ww, hh))
             if len(poly)<3:continue
             puntos=poly.astype(float)+[x0,y0]
             item={'tipo':'interior' if interior else 'exterior',
                   'puntos':puntos.tolist(),'area_px2':round(a,2)}
-            if modo=='precision' and i<len(dense) and abs(cv2.contourArea(dense[i])-cv2.contourArea(c))<.01:
-                # No inventar puntos: el borde sirve para evaluar la desviación
-                # del ajuste de círculos y arcos.
-                item['borde_px']=(dense[i].reshape(-1,2).astype(float)+[x0,y0]).tolist()
-            if modo=='precision' and interior:
-                c_global=c+np.array([[[x0,y0]]],dtype=np.int32)
-                circ=circulo_agujero(gray,c_global)
-                if circ:
-                    item['circulo']=circ
+            if modo == 'precision':
+                item['borde_px'] = (c.reshape(-1, 2) + origen).tolist()
+            if muestras is not None:
+                item['muestras_hueco_px'] = (muestras + origen).tolist()
+            if evidencia == 'dudoso':
+                item['revision_recomendada'] = True
+                item['motivo_revision'] = 'Interior distinto del fondo visible. Comprueba si es pasante.'
             salida.append(item)
     if not salida:raise ValueError('No se ha podido vectorizar el contorno.')
     # La bbox es la de la máscara, no la del círculo reconocido.
@@ -218,16 +221,12 @@ def extraer_contornos(imagen: np.ndarray, umbral:int=120, modo:str="precision", 
             cv2.fillPoly(silueta,[np.rint(item['puntos']).astype(np.int32)],0)
     for item in salida:
         if item['tipo']=='interior':
-            if item.get('circulo'):
-                circ=item['circulo']
-                centro=tuple(np.rint(circ['centro_px']).astype(int))
-                cv2.circle(silueta,centro,max(1,int(round(circ['radio_px']))),255,-1)
-            else:
-                cv2.fillPoly(silueta,[np.rint(item['puntos']).astype(np.int32)],255)
+            cv2.fillPoly(silueta,[np.rint(item['puntos']).astype(np.int32)],255)
     ok,buffer=cv2.imencode('.png',silueta,[cv2.IMWRITE_PNG_COMPRESSION,5])
     preview='data:image/png;base64,'+base64.b64encode(buffer).decode('ascii') if ok else None
     return {'contornos':salida,'bbox_px':[x+x0,y+y0,ww,hh],
             'silueta_png':preview,
             'pixeles_pieza':int(area),'umbral':int(umbral),'modo':modo,
             'recorte':recorte,'ancho_imagen':w,'alto_imagen':h,
+            'regiones_superficiales_descartadas':descartados,
             'aviso':'Foto: la precisión dimensional real sigue sin estar verificada.'}

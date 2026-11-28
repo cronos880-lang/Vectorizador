@@ -9,6 +9,7 @@ from motor.precision import homografia_reglas, aplicar_homografia
 from motor.marcadores_a4 import homografia_marcadores
 from motor.arcos_cad import ajustar_tramos_cad
 from motor.ranuras_cad import ajustar_capsula
+from motor.reconstruccion import ajustar_circulo
 
 
 def _validar_puntos(vector):
@@ -82,7 +83,7 @@ def _forma_reconstruida(cont,transform,inicio,resumen):
                 puntos=ajustar_tramos_cad(cont['puntos_px'],borde,cont['puntos'],mm)
             except (ValueError,IndexError,TypeError,FloatingPointError,ArithmeticError):
                 puntos=None
-            if puntos:
+            if puntos and len(puntos) >= 3:
                 n=sum(abs(t[2])>.001 for t in puntos)
                 resumen['arcos_cad']+=n
                 resumen['tramos_rectos']+=len(puntos)-n
@@ -98,7 +99,8 @@ def geometria(vector,sx,sy,afin=None,proyectiva=None):
     for cont in vector['contornos']:
         p=transform(cont['puntos'])
         loops.append({'tipo':cont['tipo'],'puntos':p,'circulo':cont.get('circulo'),
-                      'puntos_px':cont.get('puntos'), 'borde_px':cont.get('borde_px')})
+                      'puntos_px':cont.get('puntos'), 'borde_px':cont.get('borde_px'),
+                      'muestras_hueco_px':cont.get('muestras_hueco_px')})
     # normalizar a cuadrante positivo sin depender de la coordenada de la hoja
     puntos=np.concatenate([c['puntos'] for c in loops])
     inicio=puntos.min(axis=0)
@@ -112,7 +114,26 @@ def geometria(vector,sx,sy,afin=None,proyectiva=None):
             piezas.append(('exterior',*_forma_reconstruida(c,transform,inicio,resumen)))
             resumen['contornos_exteriores']+=1
             continue
-        circ=c.get('circulo')
+        muestras = c['muestras_hueco_px']
+        if muestras is not None:
+            px = np.asarray(muestras, dtype=float)
+            if (px.ndim != 2 or px.shape[1] != 2 or len(px) > 40000
+                    or not np.isfinite(px).all() or np.any(np.abs(px) > 1e6)):
+                raise ValueError('Muestras de agujero inválidas.')
+            if len(px):
+                mundo = transform(px) - inicio
+                base = px[::max(1, len(px) // 24)]
+                mm_base = transform(base)
+                dx = np.linalg.norm(transform(base + [1., 0.]) - mm_base, axis=1)
+                dy = np.linalg.norm(transform(base + [0., 1.]) - mm_base, axis=1)
+                paso = float(np.median(np.maximum(dx, dy)))
+                ajuste = ajustar_circulo(mundo, paso)
+                if ajuste is not None:
+                    piezas.append(('interior', 'circle', ajuste))
+                    resumen['agujeros_circulares'] += 1
+                    continue
+        # Las circunferencias de proyectos anteriores conservan su interpretación.
+        circ=c.get('circulo') if muestras is None else None
         if circ:
             cp=np.asarray(circ['centro_px'],float)
             r=float(circ['radio_px'])
@@ -161,7 +182,7 @@ def geometria(vector,sx,sy,afin=None,proyectiva=None):
 def convertir_puntos(vector,sx,sy,afin=None,proyectiva=None):
     # Interfaz de compatibilidad con los ensayos previos.
     operaciones,_=geometria(vector,sx,sy,afin,proyectiva)
-    return [(tipo,[(float(x),float(y)) for x,y in data])
+    return [(tipo,[(float(x),float(y)) for x,y,*_ in data])
             for tipo,clase,data in operaciones if clase in ('poly','poly_bulge')]
 
 

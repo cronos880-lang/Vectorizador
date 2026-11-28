@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 import cv2
 import numpy as np
+from motor.reconstruccion import evidencia_hueco, referencia_fondo
 
 _ANGULOS = (2*np.pi*np.arange(96,dtype=np.float32)/96)
 _COS = np.cos(_ANGULOS)[None,:]
@@ -127,6 +128,7 @@ def recuperar_agujeros(imagen:np.ndarray,vector:dict, *, limite:int=35)->dict:
         salida['agujeros_recuperados']=0
         return salida
     gris=cv2.cvtColor(imagen,cv2.COLOR_BGR2GRAY)
+    fondo = referencia_fondo(imagen, exterior)
     suave=cv2.GaussianBlur(gris,(3,3),.7)
     for cx,cy,r0,soporte,contraste in _obtener_candidatos(gris,exterior):
         if salida.get('agujeros_recuperados',0)>=limite:break
@@ -142,6 +144,9 @@ def recuperar_agujeros(imagen:np.ndarray,vector:dict, *, limite:int=35)->dict:
                 and _ya_existe(salida,xx,yy,r) is False):continue
         # Evitar geometrías que tocan el contorno y duplicados.
         coords=np.column_stack((xx+r*np.cos(_ANGULOS), yy+r*np.sin(_ANGULOS)))
+        borde = np.rint(coords).astype(np.int32).reshape(-1, 1, 2)
+        if evidencia_hueco(imagen, borde, fondo) != 'compatible':
+            continue
         salida['contornos'].append({'tipo':'interior','puntos':coords.tolist(),
                     'area_px2':round(math.pi*r*r,2),'origen_deteccion':'recuperado',
                     'circulo':{'centro_px':[xx,yy],'radio_px':r}})
