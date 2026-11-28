@@ -533,6 +533,7 @@ body:has(#cadbar[style*="flex"]) .avFloatStatus{left:170px}
     <button id="projectOpen" type="button" title="Abrir un proyecto editable guardado">Abrir proyecto</button>
     <button id="projectSave" type="button" disabled title="Guardar foto, geometría y ajustes para continuar después">Guardar proyecto</button>
     <button id="openBtn" title="Buscar fotografía en el explorador (Ctrl+O)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>Importar foto</button>
+    <button id="multiBtn" type="button" title="Unir dos fotos parciales de una pieza grande sobre la plantilla A4">Unir 2 fotos</button>
     <button id="convertBtn" disabled>Vectorizar</button>
     <button id="exportBtn" disabled>Exportar DXF original</button>
     <button id="extrudeBtn" disabled title="Crear una pieza sólida a partir del plano y exportar STL en mm">Extruir STL</button>
@@ -769,6 +770,7 @@ body:has(#cadbar[style*="flex"]) .avFloatStatus{left:170px}
 <footer class="status"><span class="filename" id="filename">Sin archivo</span><div class="status-right"><span class="details" id="details">Esperando fotografía</span><span class="progress-num" id="progress">0 %</span><span class="build-tag" id="buildTag">Motor V2.6</span></div></footer>
 </div>
 <input id="fileInput" type="file" accept="image/jpeg,image/png" hidden>
+<input id="multiFilesInput" type="file" accept="image/jpeg,image/png" multiple hidden>
 <input id="projectFileInput" type="file" accept=".vect,application/json" hidden>
 
 <div id="extrudeBackdrop" class="extrude-backdrop" style="display:none" role="dialog" aria-modal="true" aria-labelledby="extrudeTitle">
@@ -850,7 +852,7 @@ function error(message){const el=$('errorToast');el.textContent=message;el.style
 function setProgress(p,s){$('progress').textContent=p+' %';if(s)$('details').textContent=s}
 function effective(){return state.manual||{x:state.scale?.px_mm_x??null,y:state.scale?.px_mm_y??null}}
 function ready(){const {x,y}=effective();return Number.isFinite(x)&&x>0&&Number.isFinite(y)&&y>0}
-function buttons(){$('projectSave').disabled=!motorCompatible||!state.img||state.busy;$('extrudeBtn').disabled=!motorCompatible||!state.vector||state.busy;$('cadToggle').disabled=!motorCompatible||!state.vector||state.busy;$('convertBtn').disabled=!motorCompatible||!state.img||state.busy;$('exportBtn').disabled=!motorCompatible||!state.vector||state.busy;$('retryScale').disabled=!motorCompatible||!state.img||state.busy}
+function buttons(){$('multiBtn').disabled=!motorCompatible||state.busy;$('projectSave').disabled=!motorCompatible||!state.img||state.busy;$('extrudeBtn').disabled=!motorCompatible||!state.vector||state.busy;$('cadToggle').disabled=!motorCompatible||!state.vector||state.busy;$('convertBtn').disabled=!motorCompatible||!state.img||state.busy;$('exportBtn').disabled=!motorCompatible||!state.vector||state.busy;$('retryScale').disabled=!motorCompatible||!state.img||state.busy}
 function resize(){const dpr=devicePixelRatio||1;cv.width=Math.round(vp.clientWidth*dpr);cv.height=Math.round(vp.clientHeight*dpr);redraw()}
 function fit(){if(cad.active){cadFit();return}state.zoom=1;state.panX=0;state.panY=0;redraw()}
 function factor(){return Math.min(cv.width/state.img.naturalWidth,cv.height/state.img.naturalHeight)*.96*state.zoom}
@@ -907,6 +909,7 @@ async function elegirFotoGuardada(nombre){
 }
 function loadFile(file){if(!file||!/^image\/(jpeg|png)$/.test(file.type)){error('Selecciona JPG o PNG.');return}reset();state.file=file;const url=URL.createObjectURL(file),im=new Image();im.onload=()=>{URL.revokeObjectURL(url);state.img=im;$('filename').textContent=file.name;$('empty').style.display='none';$('controls').style.display='block';setProgress(0,'Imagen cargada · pulsa Vectorizar');fit();buttons();guardarFotoLocal(file)};im.onerror=()=>error('No se puede abrir la imagen.');im.src=url}
 async function vectorizar(){if(!state.file||state.busy)return;
+ if(state.vector?.origen_multiparte){error('Para recalcular esta unión, selecciona de nuevo las dos fotografías con Unir 2 fotos.');return}
  if(cad.dirty&&!confirm('Volver a vectorizar descartará las ediciones CAD. ¿Continuar?'))return;
  cadDisable();state.busy=true;buttons();setProgress(18,'Detectando pieza y reglas automáticamente...');try{const fd=new FormData();fd.append('archivo',state.file);fd.append('umbral',$('threshold').value);fd.append('recuperar',$('recoverHoles').checked?'true':'false');if(state.crop)fd.append('recorte',JSON.stringify(state.crop));
  const r=await fetch('/api/vectorizar',{method:'POST',body:fd});const d=await r.json();if(!r.ok)throw Error(d.detail||'No se puede vectorizar.');state.vector=d;state.scale=d.calibracion;state.manual=null;state.binary=null;if(d.silueta_png){const b=new Image();b.onload=()=>{state.binary=b;redraw()};b.src=d.silueta_png;}
@@ -918,6 +921,48 @@ async function vectorizar(){if(!state.file||state.busy)return;
  redraw();if(typeof avActualizarVista==='function')avActualizarVista()}
 
  catch(e){state.vector=null;$('diagnosticInfo').textContent='No se ha podido vectorizar: '+e.message+' Prueba otro contraste o delimita la pieza.';setProgress(0,'Error de vectorización');error(e.message)}finally{state.busy=false;buttons()}}
+async function unirFotosMultiparte(ficheros){
+ if(ficheros.length!==2){error('Selecciona exactamente dos fotos parciales de la misma pieza.');return}
+ if(ficheros.some(f=>!/^image\\/(jpeg|png)$/.test(f.type)||f.size>20*1024*1024)){
+  error('Solo se admiten JPG o PNG de hasta 20 MB cada uno.');return
+ }
+ if(state.busy||!motorCompatible)return;
+ if(cad.dirty&&!confirm('Unir fotografías sustituirá el trabajo CAD sin guardar. ¿Continuar?'))return;
+ state.busy=true;buttons();setProgress(12,'Calibrando ambas plantillas y buscando zonas comunes...');
+ try{
+  const datos=new FormData();
+  for(const f of ficheros)datos.append('fotos',f,f.name);
+  datos.append('umbral',$('threshold').value);
+  const respuesta=await fetch('/api/vectorizar-multiparte',{method:'POST',body:datos});
+  const resultado=await respuesta.json();
+  if(!respuesta.ok)throw Error(resultado.detail||'No se pudieron unir las fotografías.');
+  if(!resultado.imagen_png||!Array.isArray(resultado.contornos)||!resultado.contornos.length){
+   throw Error('La unión no devolvió una geometría verificable.');
+  }
+  const imagen=new Image();
+  await new Promise((ok,fail)=>{
+   imagen.onload=ok;imagen.onerror=()=>fail(Error('No se pudo mostrar la imagen unificada.'));
+   imagen.src=resultado.imagen_png;
+  });
+  const contenido=await (await fetch(resultado.imagen_png)).blob();
+  const archivo=new File([contenido],'Pieza_unida_A4.png',{type:'image/png'});
+  delete resultado.imagen_png;
+  reset();
+  state.file=archivo;state.img=imagen;state.vector=resultado;state.scale=resultado.calibracion;
+  $('filename').textContent='Pieza unida (2 fotos)';
+  $('empty').style.display='none';$('controls').style.display='block';
+  $('cadToggle').style.display='block';$('cadToggle').textContent='Editar CAD';
+  $('viewPill').textContent='Vista unificada A4 · revisar perímetro y agujeros';
+  $('diagnosticInfo').textContent=resultado.diagnostico?.mensaje||'Unión realizada; revisa las medidas.';
+  $('geomInfo').textContent=(resultado.contornos.length-1)+' huecos detectados · por revisar';
+  if(resultado.silueta_png){
+   const b=new Image();b.onload=()=>{state.binary=b;redraw()};b.src=resultado.silueta_png;
+  }
+  fit();updateScale();setProgress(100,'Unión de 2 fotos calculada · comprueba el CAD antes de fabricar');
+  if(typeof avActualizarVista==='function')avActualizarVista();
+ }catch(e){setProgress(0,'La unión no se ha aplicado');error(e.message)}
+ finally{state.busy=false;buttons()}
+}
 function payload(){const {x,y}=effective();return {vector:state.vector,px_mm_x:x||1,px_mm_y:y||1,afin:state.manual?null:state.scale?.afin_automatica??null,proyectiva:state.manual?null:state.scale?.proyectiva_automatica??null}}
 let measuresId=0;
 async function measure(){const id=++measuresId;if(!state.vector||!ready())return;
@@ -932,6 +977,7 @@ function updateScale(){const s=state.scale,{x,y}=effective();if(state.manual){$(
    ?`✓ Plantilla ${s.plantilla||'V2'} · 4 marcadores · escala verificada con bordes A4 · mm`
    :`✓ Plantilla ${s.plantilla||'V2'} · ${s.marcadores_encontrados}/4 marcadores · perspectiva corregida · mm (sin contraste independiente del A4)`;
  }
+ else if(s?.metodo==='union_metrica_dos_fotos'){$('scaleInfo').textContent='✓ Unión de 2 fotos sobre A4 · '+s.px_mm_x.toFixed(1)+' px/mm · verifica las cotas';}
  else if(s?.estado==='detectada'){$('scaleInfo').textContent=`✓ Reglas detectadas automáticamente · ${s.calidad.eje_x.marcas_cm} marcas X y ${s.calidad.eje_y.marcas_cm} Y · escala local aproximada`}
  else if(s?.estado==='estimada'){$('scaleInfo').textContent='⚠ '+(s.descripcion||'Escala orientativa. Verifica las cotas.')}
  else{$('scaleInfo').textContent='⚠ La pieza está detectada, pero no se ha podido medir su escala. Exportación SIN CALIBRAR disponible; para medidas reales, muestra una hoja A4 completa o ajusta la escala.'}
@@ -1397,6 +1443,10 @@ async function abrirCarpeta(tipo){
 $('fotoCerrar').onclick=cerrarFotos;$('fotoRecargar').onclick=listarFotos;
 $('fotoCarpeta').onclick=()=>abrirCarpeta('fotos');
 $('fotoAnadir').onclick=()=>$('fileInput').click();
+$('multiBtn').onclick=()=>{
+ $('multiFilesInput').value='';$('multiFilesInput').click()
+};
+$('multiFilesInput').onchange=e=>unirFotosMultiparte(Array.from(e.target.files));
 $('newBtn').onclick=reset;$('openBtn').onclick=()=>{$('fileInput').value='';$('fileInput').click()};$('fileInput').onchange=e=>{cerrarFotos();loadFile(e.target.files[0])};$('convertBtn').onclick=vectorizar;$('exportBtn').onclick=exportarComo;$('retryScale').onclick=vectorizar;
 $('threshold').onchange=()=>{if(cad.dirty&&!confirm('Cambiar contraste descartará las ediciones. ¿Continuar?'))return;cadDisable();$('cadToggle').style.display='none';state.binary=null;state.vector=null;buttons();redraw();$('dims').textContent='Pulsa Vectorizar para aplicar el contraste';setProgress(0,'Cambios pendientes')};$('threshold').oninput=()=>{$('thresholdNum').textContent=$('threshold').value};$('showOverlay').onchange=redraw;$('showBinary').onchange=redraw;$('recoverHoles').onchange=()=>{if(state.file)vectorizar()};
 $('manualApply').onclick=async()=>{const x=Number($('manualX').value),y=Number($('manualY').value);if(!Number.isFinite(x)||!Number.isFinite(y)||x<=.1||y<=.1||x>=1000||y>=1000){error('Introduce las escalas X e Y en px/mm, mayores que 0,1.');return}if(cad.dirty&&!confirm('Recalibrar descartará los cambios del editor CAD. ¿Continuar?'))return;state.manual={x,y};cadDisable();$('cadToggle').style.display=state.vector?'block':'none';updateScale();redraw()};
