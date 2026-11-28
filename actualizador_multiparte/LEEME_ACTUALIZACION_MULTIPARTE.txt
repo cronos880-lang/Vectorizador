@@ -1,0 +1,45 @@
+VECTORIZADOR V2.6 - MULTIPARTE A4 (PRUEBA 01)
+=================================================
+ENTREGA: ACTUALIZACION para la V2.6 instalada en Windows (64 bits).
+No es una nueva version oficial. No necesita instalar Python.
+Incluye la correccion STL ya probada y el nuevo boton UNIR 2 FOTOS.
+
+INSTRUCCIONES
+1) Cierra Vectorizador desde el icono V junto al reloj de Windows.
+2) Extrae TODO el ZIP en una carpeta nueva.
+3) Ejecuta Actualizar_Vectorizador_Multiparte.bat.
+4) Comprueba y confirma la ubicacion donde esta Vectorizador.exe.
+5) El actualizador descargara de GitHub un ZIP portable Windows,
+   comprobara su SHA256, guardara copias de los archivos a sustituir
+   y actualizara el programa.
+6) Abre Vectorizador desde el acceso directo habitual.
+7) Usa UNIR 2 FOTOS y selecciona exactamente Chas1.jpeg y Chas2.jpeg.
+   Ambas imagenes deben tener suficiente solape de la misma cara,
+   con al menos 3 marcadores A4 detectables en cada foto.
+8) Revisa el contorno, perforaciones y escala, corrige en Editar CAD
+   cuando sea necesario y exporta DXF o STL.
+
+SIN PERDIDA DE DATOS
+- No desinstales ni borres la V2.6 anterior.
+- El actualizador nunca borra la carpeta personal:
+  %LOCALAPPDATA%\Vectorizador\Archivos
+- Copia de los archivos sustituidos:
+  %LOCALAPPDATA%\Vectorizador\Copias_actualizacion_Multiparte\Antes_Multiparte_*
+- Para deshacer, cierra Vectorizador, ejecuta
+  Restaurar_Vectorizador_Multiparte.bat y elige una copia anterior.
+- Si falta acceso de escritura, vuelve a ejecutar el BAT como administrador
+  tras comprobar la carpeta indicada.
+- Necesitas Windows e Internet para descargar el EXE compilado desde GitHub.
+- Si la instalacion no contiene '_internal' junto al EXE, se cancela:
+  solicita una entrega compatible; NO copies archivos manualmente.
+
+LIMITACIONES
+- Modo multiparte en PRUEBA. El guardado .vect conserva la imagen unificada,
+  no los JPEG originales. Conserva Chas1 y Chas2 por separado.
+- Las letras blancas, reflejos o adhesivos pueden simular agujeros:
+  revisa geometria, dimensiones y posiciones antes de fabricar.
+- No se ha validado aun la instalacion con tus fotos en tu Windows.
+
+ORIGEN: Vectorizador V2.6 instalada (o V2.6 con parche STL previo).
+RAMA: feat/vectorizacion-multiparte-a4
+RELEASE: multiparte-prueba-20261128
