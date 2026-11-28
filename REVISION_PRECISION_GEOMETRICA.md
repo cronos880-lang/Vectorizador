@@ -25,6 +25,8 @@ Se evaluó Hough como detector en imagen y se mantuvo el ajuste sobre el borde m
 
 Entorno local: Python 3.12.14, NumPy 2.5.5, OpenCV Contrib Headless 4.14.0.94, Shapely 2.2.0, ezdxf 1.4.5 y FastAPI 0.165.0. Se instalaron las dependencias declaradas. REA 6.8.0 se usó vía MCP local para comprobar el objetivo Chromium. Godot 4.6.3 está disponible, Rust no está disponible por `PATH` y ArtCraft no se pudo comprobar en este entorno. Estas herramientas no se incorporaron al motor.
 
-## Pendiente antes de preparar la actualización de prueba de Windows
+## Alcance de la actualización de prueba de Windows
 
-Recalcular la unión desde los archivos de las fotos reales. Alinear y contrastar foto, silueta y geometría CAD en la misma escala, comprobar los casos ambiguos de letras e insertos y registrar cotas físicas disponibles. Comprobar después la instalación de prueba, la copia de seguridad y la restauración en Windows. La validez topológica del DXF y del STL y las pruebas sintéticas no acreditan por sí solas precisión física.
+La actualización experimental permite probar la revisión en Windows con una instalación V2.6 compatible. El flujo de entrega comprueba la compilación, el ejecutable, la sustitución de archivos de programa, la copia, la restauración y la conservación de los datos de prueba en el runner de Windows. La comprobación con la instalación del propietario es independiente.
+
+Queda pendiente recalcular con los archivos originales de las fotos, contrastar foto, silueta y CAD en la misma escala, revisar las letras y los insertos ambiguos y registrar las cotas físicas disponibles. La validez topológica del DXF y del STL y las pruebas sintéticas no acreditan por sí solas precisión física.

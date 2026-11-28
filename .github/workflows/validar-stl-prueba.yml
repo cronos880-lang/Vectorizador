@@ -29,7 +29,9 @@ jobs:
         run: |
           $errores=$null
           $tokens=$null
-          foreach($ruta in @("actualizador_stl/Actualizar_Vectorizador_STL.ps1", "actualizador_stl/Restaurar_Vectorizador_STL.ps1", "actualizador_multiparte/Actualizar_Vectorizador_Multiparte.ps1", "actualizador_multiparte/Restaurar_Vectorizador_Multiparte.ps1", "actualizador_contornos/Actualizar_Vectorizador_Contornos.ps1", "actualizador_contornos/Restaurar_Vectorizador_Contornos.ps1")) {
+          $precision = Get-ChildItem -LiteralPath actualizador_precision -Filter *.ps1
+          $anteriores = @("actualizador_stl/Actualizar_Vectorizador_STL.ps1", "actualizador_stl/Restaurar_Vectorizador_STL.ps1", "actualizador_multiparte/Actualizar_Vectorizador_Multiparte.ps1", "actualizador_multiparte/Restaurar_Vectorizador_Multiparte.ps1", "actualizador_contornos/Actualizar_Vectorizador_Contornos.ps1", "actualizador_contornos/Restaurar_Vectorizador_Contornos.ps1")
+          foreach($ruta in ($anteriores + @($precision.FullName))) {
             $errores=$null
             $tokens=$null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $ruta).Path,[ref]$tokens,[ref]$errores) | Out-Null
@@ -133,7 +135,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) {throw "No se pudo publicar el ZIP en GitHub Release"}
 
   publicar-contornos:
-    if: ${{ github.event_name == 'push' && github.ref_name == 'fix/multiparte-contornos-genericos' && contains(github.event.head_commit.message, '[entregar-contornos]') }}
+    if: ${{ github.event_name == 'push' && github.ref_name == 'fix/multiparte-contornos-genericos' && (contains(github.event.head_commit.message, '[entregar-contornos]') || contains(github.event.head_commit.message, '[entregar-precision]')) }}
     needs: validar
     runs-on: windows-latest
     steps:
@@ -166,16 +168,65 @@ jobs:
           Write-Host "EXE comprobado: STL 2,5 mm y multiparte accesible"
       - name: Crear ZIP portable e informe SHA256
         shell: pwsh
+        env:
+          ENTREGA_PRECISION: ${{ contains(github.event.head_commit.message, '[entregar-precision]') }}
         run: |
           $zip="Vectorizador_Contornos_Windows_Portable_Prueba.zip"
-          Compress-Archive -Path "dist/Vectorizador/*" -DestinationPath $zip -Force
+          if ($env:ENTREGA_PRECISION -eq "true") {
+            $zip="Vectorizador_Precision_Geometrica_Windows_Portable_Prueba_03.zip"
+          }
+          python -c "import shutil; shutil.make_archive(r'$($zip -replace '\.zip$','')', 'zip', root_dir='dist/Vectorizador')"
+          if ($LASTEXITCODE -ne 0) { throw "No se pudo comprimir el portable" }
           if ((Get-Item $zip).Length -lt 1000000) { throw "ZIP incompleto" }
           Get-FileHash $zip -Algorithm SHA256 | Format-List
+      - name: Probar actualización, copia y restauración en Windows
+        if: ${{ contains(github.event.head_commit.message, '[entregar-precision]') }}
+        shell: pwsh
+        run: |
+          $destino=Join-Path $env:RUNNER_TEMP "Vectorizador-Prueba-Actualizacion"
+          $env:LOCALAPPDATA=Join-Path $env:RUNNER_TEMP "LocalAppData-Prueba-Vectorizador"
+          $datos=Join-Path $env:LOCALAPPDATA "Vectorizador/Archivos"
+          New-Item -ItemType Directory -Path "$destino/Archivos", "$destino/_internal", $datos -Force | Out-Null
+          Set-Content -LiteralPath "$destino/Vectorizador.exe" "binario V2.6 de prueba"
+          Set-Content -LiteralPath "$destino/_internal/original.txt" "dependencia original"
+          Set-Content -LiteralPath "$destino/Archivos/proyecto.vect" "proyecto de prueba"
+          Set-Content -LiteralPath "$datos/configuracion.json" "datos del usuario de prueba"
+          $hashExe=(Get-FileHash "$destino/Vectorizador.exe").Hash
+          $hashVect=(Get-FileHash "$destino/Archivos/proyecto.vect").Hash
+          $hashDatos=(Get-FileHash "$datos/configuracion.json").Hash
+          $paquete=(Resolve-Path "Vectorizador_Precision_Geometrica_Windows_Portable_Prueba_03.zip").Path
+          $sha=(Get-FileHash $paquete).Hash
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File actualizador_precision/Actualizar_Vectorizador_Precision.ps1 -RutaInstalacion $destino -PaqueteLocal $paquete -Sha256Paquete $sha -SinConfirmar
+          if ($LASTEXITCODE -ne 0) { throw "Fallo del actualizador" }
+          if ((Get-FileHash "$destino/Vectorizador.exe").Hash -ne (Get-FileHash "dist/Vectorizador/Vectorizador.exe").Hash) { throw "Binario actualizado incoherente" }
+          if ((Get-FileHash "$destino/Archivos/proyecto.vect").Hash -ne $hashVect) { throw "Proyecto alterado" }
+          $copia=Get-ChildItem (Join-Path $env:LOCALAPPDATA "Vectorizador/Copias_actualizacion_Precision") -Directory | Select-Object -First 1
+          if (!$copia) { throw "Falta la copia" }
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File actualizador_precision/Restaurar_Vectorizador_Precision.ps1 -RutaCopia $copia.FullName -SinConfirmar
+          if ($LASTEXITCODE -ne 0) { throw "Fallo al restaurar" }
+          if ((Get-FileHash "$destino/Vectorizador.exe").Hash -ne $hashExe) { throw "Binario original alterado" }
+          if ((Get-FileHash "$destino/Archivos/proyecto.vect").Hash -ne $hashVect) { throw "Proyecto alterado al restaurar" }
+          if ((Get-FileHash "$datos/configuracion.json").Hash -ne $hashDatos) { throw "Datos de usuario alterados" }
+          $archivos=@(Get-ChildItem "$destino/_internal" -Recurse -File -Force)
+          if ($archivos.Count -ne 1 -or $archivos[0].Name -ne "original.txt" -or (Get-Content -LiteralPath $archivos[0].FullName) -ne "dependencia original") {
+            throw "El árbol original de programa no se restauró íntegramente"
+          }
       - name: Publicar EXE de prueba en GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
+          ENTREGA_PRECISION: ${{ contains(github.event.head_commit.message, '[entregar-precision]') }}
         run: |
-          $tag="multiparte-contornos-prueba-20261128"
-          gh release create $tag "Vectorizador_Contornos_Windows_Portable_Prueba.zip" --repo "${{ github.repository }}" --target "${{ github.sha }}" --title "Vectorizador V2.6 - Contornos Multiparte PRUEBA 02" --notes "Versión NO oficial. Corrección general de prolongaciones falsas, aviso de huecos ambiguos, unión multiparte y STL previo. Archivo portable Windows 64 bits, sin fotografías privadas. Utiliza el actualizador del ZIP de la rama fix/multiparte-contornos-genericos para instalarlo en la V2.6 existente. Mantiene copia de recuperación." --prerelease
+          if ($env:ENTREGA_PRECISION -eq "true") {
+            $asset="Vectorizador_Precision_Geometrica_Windows_Portable_Prueba_03.zip"
+            $tag="precision-geometrica-prueba-03"
+            $title="Vectorizador V2.6 - Precisión geométrica PRUEBA 03"
+            $notes="Actualización experimental de la V2.6 para Windows de 64 bits. Incluye la revisión de contornos, agujeros y unión de fotografías. Validación con fotografías reales pendiente. El ZIP de actualización de la rama fix/multiparte-contornos-genericos incluye copia de seguridad y restauración."
+          } else {
+            $asset="Vectorizador_Contornos_Windows_Portable_Prueba.zip"
+            $tag="multiparte-contornos-prueba-20261128"
+            $title="Vectorizador V2.6 - Contornos Multiparte PRUEBA 02"
+            $notes="Versión NO oficial. Corrección general de prolongaciones falsas, aviso de huecos ambiguos, unión multiparte y STL previo. Archivo portable Windows 64 bits, sin fotografías privadas. Utiliza el actualizador del ZIP de la rama fix/multiparte-contornos-genericos para instalarlo en la V2.6 existente. Mantiene copia de recuperación."
+          }
+          gh release create $tag $asset --repo "${{ github.repository }}" --target "${{ github.sha }}" --title $title --notes $notes --prerelease
           if ($LASTEXITCODE -ne 0) { throw "No se ha podido publicar el EXE" }

@@ -1,0 +1,41 @@
+VECTORIZADOR V2.6 — PRECISIÓN GEOMÉTRICA (PRUEBA 03)
+==================================================
+
+ACTUALIZACIÓN de prueba para una instalación portable existente de Windows de
+64 bits con Vectorizador.exe y _internal. La base es V2.6, con o sin los parches
+STL, Multiparte o Contornos anteriores. No hace falta Python.
+
+INSTALAR
+
+1. Cierra Vectorizador completamente desde el icono V de la bandeja de Windows.
+2. Extrae todos los archivos de este ZIP en una carpeta nueva.
+3. Ejecuta Actualizar_Vectorizador_Precision.bat.
+4. Verifica la ruta propuesta o escribe la carpeta que contiene Vectorizador.exe.
+5. El actualizador descarga el programa de GitHub y comprueba su SHA-256.
+   Guarda Vectorizador.exe y _internal completos antes de sustituirlos.
+6. Inicia Vectorizador con tu acceso directo habitual.
+
+RECUPERAR
+
+1. Cierra Vectorizador desde la bandeja de Windows.
+2. Ejecuta Restaurar_Vectorizador_Precision.bat desde la carpeta extraída.
+3. Selecciona la copia por fecha y confirma la ruta de instalación.
+4. Inicia Vectorizador con tu acceso directo habitual.
+
+Las copias están en %LOCALAPPDATA%\Vectorizador\Copias_actualizacion_Precision.
+La restauración sustituye Vectorizador.exe y el árbol _internal por la copia
+completa, incluidos los archivos ausentes en la instalación previa. Las fotos,
+DXF, STL y proyectos conservan su ubicación habitual. La carpeta Archivos del
+programa y la carpeta Archivos de %LOCALAPPDATA% se conservan.
+
+Si Windows impide escribir en la instalación, comprueba la ruta y ejecuta como
+administrador con la misma cuenta. Conserva el mensaje de error si un paso falla.
+
+PRUEBA
+
+Carga fotos originales en JPG o PNG. Compara perímetro, huecos y cotas con la
+pieza. Revisa en el editor CAD las zonas ambiguas. Comprueba el DXF y el STL
+antes de fabricar. Una prueba de software no sustituye la medición física.
+
+Paquete de programa en GitHub
+precision-geometrica-prueba-03 / Vectorizador_Precision_Geometrica_Windows_Portable_Prueba_03.zip
