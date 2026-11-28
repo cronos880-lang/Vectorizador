@@ -90,6 +90,10 @@ class MultiparteTest(unittest.TestCase):
         from motor.editor_cad import documento_inicial
         entidades=documento_inicial(result,5.,5.)['entidades']
         self.assertGreater(len(entidades),1)
+        from motor.extrusion_stl import construir_stl
+        malla, metadata=construir_stl(entidades, 2.5)
+        self.assertGreater(len(malla), 84)
+        self.assertEqual(metadata['grosor_mm'], 2.5)
 
 
 if __name__ == '__main__':
