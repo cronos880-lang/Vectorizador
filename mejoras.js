@@ -250,7 +250,8 @@ function avOrdenarBotonesCad(){
    '#avVerify', '#avExtend', '#avTrim',
    '[data-cad-tool="line"]', '[data-cad-tool="rectangle"]',
    '[data-cad-tool="circle"]', '[data-cad-tool="arc"]',
-   '[data-cad-tool="curve"]', '[data-cad-tool="segment"]'
+   '[data-cad-tool="curve"]', '[data-cad-tool="segment"]',
+   '[data-cad-tool="coliso"]', '[data-cad-tool="marco"]'
  ];
  if(!panel)return;
  for(const selector of orden){

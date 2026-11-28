@@ -560,6 +560,8 @@ body:has(#cadbar[style*="flex"]) .avFloatStatus{left:170px}
       <button data-cad-tool="rectangle" title="Dibujar rectángulo: dos esquinas"><span>▢</span>Cuadrado</button>
       <button data-cad-tool="pan" title="Mover el plano"><span>✥</span>Mover</button>
       <button data-cad-tool="measure" title="Medir distancias, líneas, diámetros, arcos y contornos"><span>↔</span>Medir</button>
+      <button data-cad-tool="coliso" title="Dibujar un coliso cerrado: dos centros y un punto del lateral"><span aria-hidden="true">⬭</span>Coliso</button>
+      <button data-cad-tool="marco" title="Seleccionar entidades y tramos completamente dentro de un recuadro"><span aria-hidden="true">⬚</span>Recuadro</button>
       <hr id="cadbarInsertBefore">
     </div>
   </nav>
@@ -567,6 +569,7 @@ body:has(#cadbar[style*="flex"]) .avFloatStatus{left:170px}
   <div class="controls" id="controls" style="width:282px">
     <div id="cadPanel" style="display:none">
       <div class="control-title">Plano CAD</div>
+      <div class="mini" id="cadMode" role="status" hidden></div>
       <div class="cadPanelDetails">
         <label for="cadPhotoVisible" style="display:flex;gap:7px;align-items:center"><input type="checkbox" id="cadPhotoVisible"> Mostrar fotografía debajo</label>
         <label for="cadPhotoOpacity" style="margin-top:10px">Visibilidad de fotografía: <span id="cadPhotoPct">45 %</span></label>
@@ -599,7 +602,6 @@ body:has(#cadbar[style*="flex"]) .avFloatStatus{left:170px}
         <div class="tools"><button id="cadMeasureClear">Nueva medición</button></div>
       </div>
       <div id="cadCompat" class="cadCompat" aria-hidden="true">
-        <div class="mini" id="cadMode"></div>
         <div class="mini" id="cadJoinStatus"></div>
         <div class="mini" id="cadUnit"></div>
         <div class="mini" id="cadEntityCount"></div>
@@ -1502,7 +1504,7 @@ $('resetCal').onclick=async()=>{if(cad.dirty&&!confirm('Recalibrar descartará l
 $('cropBtn').onclick=cropStart;$('clearCrop').onclick=()=>{state.crop=null;cadDisable();cropCancel();state.binary=null;state.vector=null;$('cadToggle').style.display='none';buttons();redraw();$('cropInfo').textContent='Zona retirada. Pulsa Vectorizar.';$('dims').textContent='Pendiente de vectorizar'};
 cv.addEventListener('pointerdown',e=>{if(cad.active){cadScreenDown(e);return}if(!state.img)return;if(state.selectingCrop){imgClick(photoPos(e));return}state.drag=true;state.last={x:e.clientX,y:e.clientY};cv.setPointerCapture(e.pointerId);cv.classList.add('dragging')});
 cv.addEventListener('pointermove',e=>{if(cad.active){cadScreenMove(e);return}if(!state.drag)return;state.panX+=e.clientX-state.last.x;state.panY+=e.clientY-state.last.y;state.last={x:e.clientX,y:e.clientY};redraw()});
-cv.addEventListener('pointerup',()=>{if(cad.active){cadScreenUp();return}state.drag=false;cv.classList.remove('dragging')});cv.addEventListener('pointercancel',()=>{if(cad.active){cadScreenUp();return}state.drag=false;cv.classList.remove('dragging')});
+cv.addEventListener('pointerup',e=>{if(cad.active){cadScreenUp(e);return}state.drag=false;cv.classList.remove('dragging')});cv.addEventListener('pointercancel',e=>{if(cad.active){cadScreenUp(e);return}state.drag=false;cv.classList.remove('dragging')});
 cv.addEventListener('wheel',e=>{if(cad.active){e.preventDefault();cadWheel(e);return}if(!state.img)return;e.preventDefault();state.zoom=Math.min(24,Math.max(.3,state.zoom*(e.deltaY>0?.9:1.1)));redraw()},{passive:false});
 window.addEventListener('keydown',e=>{if(cadKey(e))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o'){e.preventDefault();$('fileInput').value='';$('fileInput').click()}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='n'){e.preventDefault();reset()}if(e.key.toLowerCase()==='f'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName))fit();if(e.key==='Escape'){if($('fotoBackdrop').style.display==='flex'){cerrarFotos();return}cropCancel()}});
 vp.addEventListener('dragover',e=>e.preventDefault());vp.addEventListener('drop',e=>{e.preventDefault();if(e.dataTransfer.files.length)loadFile(e.dataTransfer.files[0])});

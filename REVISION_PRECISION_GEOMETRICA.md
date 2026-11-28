@@ -1,5 +1,9 @@
 # Revisión de precisión geométrica del Vectorizador
 
+## Estado acordado con el propietario
+
+El propietario da por válida provisionalmente la vectorización de la PRUEBA 03, reparación 02 (`6471cc6`), para seguir trabajando en el editor CAD. Queda pendiente retomar la revisión geométrica con fotografías originales y cotas físicas, incluyendo perímetro, huecos y unión de tomas. Esta decisión permite avanzar con la edición y no constituye una aprobación de versión oficial.
+
 Base de desarrollo `7c88ef30e510e976225f167c21c232dc094c4d0d`, rama `fix/multiparte-contornos-genericos`. La referencia oficial es V2.6 (`v2.6`, `810e77b1be5810d7edbc02c7c183c93007b7ad1d`). Estado del trabajo: corrección en desarrollo con validación sintética y revisión visual pendiente sobre una reconstrucción de las fotografías reales.
 
 ## Causas y cambios
@@ -46,3 +50,11 @@ Pasaron 40 pruebas locales. Una regresión añade dos motas a la máscara de una
 - **Trazado CAD.** La reconstrucción usa las muestras densas del contorno calibrado para ajustar rectas y arcos observados; preserva los giros concentrados en esquinas y comprueba que el perfil resultante sea simple. Las regresiones cubren contornos triangulares, cuadriláteros, muescas y esquinas. En un caso sintético de ocho esquinas, el DXF obtuvo entre 9 y 10 vértices en lugar de 17 a 51 de la aproximación rasterizada. Los huecos sintéticos con rectas y arcos quedaron a menos de 0,26 mm de sus perfiles nominales. Se comprobó DXF reabierto y STL.
 
 Las capturas del propietario sirven para localizar los defectos y motivan las regresiones. Falta confirmar el resultado sobre sus archivos originales y medir cuánto retoque manual queda en la pieza real.
+
+## Mejoras de edición CAD posteriores a la reparación 02
+
+- **Coliso.** Dos centros definen el eje y un punto lateral fija el ancho. Se guarda como un único contorno cerrado en la capa `AGUJEROS`, con dos rectas y dos semicírculos. Usa el formato de polilínea con bulges existente en DXF, STL y `.vect`.
+- **Recuadro.** Selecciona entidades completas y tramos completos de un contorno mayor dentro del marco. El borrado se puede deshacer en una sola operación. Si se elimina un tramo de un perfil cerrado, el resto queda abierto para volver a cerrarlo en el editor.
+- **Centro de círculo.** Línea y Coliso reconocen el centro exacto al acercar el cursor y muestran una cruz con la etiqueta CENTRO. La circunferencia sigue disponible para ajustar al borde.
+
+Se verificó en Chromium el arrastre del recuadro, borrar, deshacer y rehacer, el ajuste de Línea al centro, los tres clics del coliso y su conservación al guardar y reabrir un `.vect`. Las regresiones respaldan el recuadro mixto, la conservación de dos semicírculos en el DXF reabierto y una extrusión STL de 2,5 mm con volumen y medidas de referencia.
