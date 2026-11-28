@@ -9,7 +9,7 @@ $ProgressPreference = 'SilentlyContinue'
 . (Join-Path $PSScriptRoot 'Comunes_Vectorizador_Precision.ps1')
 
 $repo = 'cronos880-lang/Vectorizador'
-$tag = 'precision-geometrica-prueba-03'
+$tag = 'precision-geometrica-prueba-03-reparacion-01'
 $asset = 'Vectorizador_Precision_Geometrica_Windows_Portable_Prueba_03.zip'
 $trabajo = Join-Path $env:TEMP ('Vectorizador_Precision_' + [guid]::NewGuid().ToString('N'))
 $reserva = $null
@@ -115,24 +115,34 @@ try {
     }
     else {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/tags/$tag" -Headers @{'User-Agent'='Vectorizador-Updater'}
+        $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/tags/$tag" -TimeoutSec 45 -Headers @{'User-Agent'='Vectorizador-Updater'}
         $registro = @($release.assets | Where-Object { $_.name -ceq $asset })
         if ($registro.Count -ne 1 -or $registro[0].digest -notmatch '^sha256:([0-9a-fA-F]{64})$') {
             throw 'GitHub no ofrece el paquete y su SHA-256 verificado para esta prueba.'
         }
         $Sha256Paquete = $Matches[1]
         $descarga = "https://github.com/$repo/releases/download/$tag/$asset"
-        Write-Host 'Descargando y comprobando el paquete de GitHub...'
-        Invoke-WebRequest -Uri $descarga -OutFile $zip -UseBasicParsing
+        Write-Host 'Descargando el paquete de GitHub...'
+        $curl = Get-Command curl.exe -CommandType Application -ErrorAction SilentlyContinue
+        if ($curl) {
+            & $curl.Source --fail --location --progress-bar --connect-timeout 30 --max-time 900 --output $zip $descarga
+            if ($LASTEXITCODE -ne 0) { throw 'No se pudo completar la descarga de GitHub.' }
+        }
+        else {
+            Invoke-WebRequest -Uri $descarga -OutFile $zip -UseBasicParsing -TimeoutSec 900
+        }
     }
+    Write-Host 'Comprobando el SHA-256...'
     if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine $Sha256Paquete) {
         throw 'El SHA-256 del ZIP no coincide. Se cancela la actualizacion.'
     }
     $programa = Join-Path $trabajo 'programa'
+    Write-Host 'Extrayendo el programa...'
     Extraer-Paquete $zip $programa
 
     $nombreCopia = 'Antes_Precision_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '_' + [guid]::NewGuid().ToString('N')
     $copia = Join-Path (Obtener-RaizCopias) $nombreCopia
+    Write-Host 'Guardando copia y sustituyendo los archivos del programa...'
     Copiar-Programa $RutaInstalacion $copia
     Comprobar-Programa $copia
     @{ ubicacion = $RutaInstalacion; fecha = (Get-Date -Format 's'); prueba = $tag } |

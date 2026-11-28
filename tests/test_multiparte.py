@@ -5,10 +5,11 @@ No se publican las fotografías personales del propietario.
 from __future__ import annotations
 
 import unittest
+from unittest.mock import patch
 import cv2
 import numpy as np
 
-from motor.multiparte import unir_dos_fotos, _mascara_pieza
+from motor.multiparte import unir_dos_fotos, _aislar_pieza_unida, _canvas, _mascara_pieza
 
 
 def fotos_sinteticas():
@@ -74,7 +75,25 @@ class MultiparteTest(unittest.TestCase):
 
     def test_dos_imagenes_y_proyecto_metrico(self):
         foto1,foto2=fotos_sinteticas()
-        result=unir_dos_fotos(foto1,foto2)
+        referencia=unir_dos_fotos(foto1,foto2)
+
+        def unir_con_motas(*argumentos):
+            mascara, cobertura, salientes, dudosos = _canvas(*argumentos)
+            huecos, jerarquia = cv2.findContours(mascara, cv2.RETR_CCOMP,
+                                                 cv2.CHAIN_APPROX_SIMPLE)
+            borde = max((c for c, j in zip(huecos, jerarquia[0]) if j[3] >= 0),
+                        key=cv2.contourArea)
+            centro = cv2.moments(borde)
+            x, y = (round(centro[k]/centro['m00']) for k in ('m10', 'm01'))
+            mascara[y:y+2, x:x+2] = 255
+            mascara[2:4, 2:4] = 255
+            return mascara, cobertura, salientes, dudosos
+
+        with patch('motor.multiparte._canvas', side_effect=unir_con_motas):
+            result=unir_dos_fotos(foto1,foto2)
+        self.assertEqual(result['union']['motas_aisladas_descartadas'], 2)
+        self.assertEqual(result['contornos'], referencia['contornos'])
+        self.assertEqual(result['silueta_png'], referencia['silueta_png'])
         self.assertEqual(result['modo'],'multiparte')
         self.assertEqual(result['calibracion']['px_mm_x'],5.)
         self.assertGreaterEqual(result['union']['coincidencias'],9)
@@ -94,6 +113,13 @@ class MultiparteTest(unittest.TestCase):
         malla, metadata=construir_stl(entidades, 2.5)
         self.assertGreater(len(malla), 84)
         self.assertEqual(metadata['grosor_mm'], 2.5)
+
+    def test_no_descarta_una_region_separada_apreciable(self):
+        mascara = np.zeros((100, 180), np.uint8)
+        mascara[10:90, 10:130] = 255
+        mascara[20:30, 150:156] = 255
+        with self.assertRaisesRegex(ValueError, 'regiones separadas'):
+            _aislar_pieza_unida(mascara)
 
 
 if __name__ == '__main__':

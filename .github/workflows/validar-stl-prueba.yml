@@ -219,9 +219,9 @@ jobs:
         run: |
           if ($env:ENTREGA_PRECISION -eq "true") {
             $asset="Vectorizador_Precision_Geometrica_Windows_Portable_Prueba_03.zip"
-            $tag="precision-geometrica-prueba-03"
-            $title="Vectorizador V2.6 - Precisión geométrica PRUEBA 03"
-            $notes="Actualización experimental de la V2.6 para Windows de 64 bits. Incluye la revisión de contornos, agujeros y unión de fotografías. Validación con fotografías reales pendiente. El ZIP de actualización de la rama fix/multiparte-contornos-genericos incluye copia de seguridad y restauración."
+            $tag="precision-geometrica-prueba-03-reparacion-01"
+            $title="Vectorizador V2.6 - Precisión geométrica PRUEBA 03, reparación 01"
+            $notes="Reparación de la PRUEBA 03 para Windows de 64 bits. La unión descarta motas aisladas pequeñas y sigue rechazando regiones separadas apreciables. El actualizador muestra el progreso cuando curl está disponible. Validación con fotografías reales pendiente."
           } else {
             $asset="Vectorizador_Contornos_Windows_Portable_Prueba.zip"
             $tag="multiparte-contornos-prueba-20261128"

@@ -201,6 +201,26 @@ def _fusionar_vistas(
     return unida
 
 
+def _aislar_pieza_unida(mascara: np.ndarray) -> tuple[np.ndarray, int]:
+    """Descarta motas aisladas sin ocultar una segunda región de pieza."""
+    cantidad, etiquetas, stats, _ = cv2.connectedComponentsWithStats(
+        mascara, connectivity=8)
+    if cantidad < 2:
+        raise ValueError('No se obtuvo una silueta cerrada después de unir las fotos.')
+    if cantidad == 2:
+        return mascara, 0
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    principal = int(np.argmax(areas))
+    restos = np.delete(areas, principal)
+    mm2 = PIXELS_MM**2
+    if restos.max() > 2 * mm2 or restos.sum() > min(12 * mm2, .004 * areas[principal]):
+        raise ValueError(
+            'La unión deja regiones separadas de tamaño apreciable. '
+            'Ajusta el contraste o comprueba el solape de las dos fotos.'
+        )
+    return cv2.compare(etiquetas, principal + 1, cv2.CMP_EQ), len(restos)
+
+
 def _canvas(a: dict, b: dict, T: np.ndarray, error_mm: float = 0.):
     matrices = (a['H'], T @ b['H'])
     puntos = []
@@ -324,6 +344,7 @@ def unir_dos_fotos(foto1: bytes, foto2: bytes, umbral: int = 120) -> dict:
         raise ValueError('Ambas fotografías deben utilizar la misma versión de plantilla A4.')
     T, coincidencias, error = _alinear_pieza(a, b)
     mascara, cobertura, filamentos, marcas_opticas = _canvas(a, b, T, error)
+    mascara, motas = _aislar_pieza_unida(mascara)
     loops = _contornos(mascara, marcas_opticas)
     dudosos = sum(bool(x.get('revision_recomendada')) for x in loops)
     fondo = np.where(mascara > 0, 30, 250).astype(np.uint8)
@@ -361,6 +382,7 @@ def unir_dos_fotos(foto1: bytes, foto2: bytes, umbral: int = 120) -> dict:
         'union': {
             'coincidencias': coincidencias, 'error_alineacion_mm': round(error, 3),
             'prolongaciones_descartadas': len(filamentos),
+            'motas_aisladas_descartadas': motas,
             'huecos_revision': dudosos,
             'cobertura_comun': round(float(cobertura), 4),
             'ancho_aproximado_mm': round((xs.max()-xs.min()) / PIXELS_MM, 2),

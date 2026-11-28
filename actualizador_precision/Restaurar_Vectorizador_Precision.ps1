@@ -33,7 +33,7 @@ try {
         throw 'Selecciona una copia creada dentro de Copias_actualizacion_Precision.'
     }
     $info = Get-Content -LiteralPath (Join-Path $RutaCopia 'info_actualizacion.json') -Raw | ConvertFrom-Json
-    if ($info.prueba -ne 'precision-geometrica-prueba-03' -or !$info.ubicacion) {
+    if ($info.prueba -notin @('precision-geometrica-prueba-03', 'precision-geometrica-prueba-03-reparacion-01') -or !$info.ubicacion) {
         throw 'Metadatos de la copia incompatibles.'
     }
     Comprobar-Programa $RutaCopia

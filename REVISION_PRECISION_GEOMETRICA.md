@@ -30,3 +30,9 @@ Entorno local: Python 3.12.14, NumPy 2.5.5, OpenCV Contrib Headless 4.14.0.94, S
 La actualización experimental permite probar la revisión en Windows con una instalación V2.6 compatible. El flujo de entrega comprueba la compilación, el ejecutable, la sustitución de archivos de programa, la copia, la restauración y la conservación de los datos de prueba en el runner de Windows. La comprobación con la instalación del propietario es independiente.
 
 Queda pendiente recalcular con los archivos originales de las fotos, contrastar foto, silueta y CAD en la misma escala, revisar las letras y los insertos ambiguos y registrar las cotas físicas disponibles. La validez topológica del DXF y del STL y las pruebas sintéticas no acreditan por sí solas precisión física.
+
+## Reparación 01 de la PRUEBA 03
+
+La extracción de multiparte rechazaba cualquier máscara con más de un componente exterior. Al remuestrear y conciliar las dos vistas pueden quedar motas desconectadas, incluso dentro de un hueco. El motor ahora elimina únicamente componentes de hasta 2 mm² cuando el conjunto representa como máximo el 0,4 % del componente principal y 12 mm². Si se superan esos límites, informa de regiones separadas y mantiene el rechazo.
+
+Pasaron 40 pruebas locales. Una regresión añade dos motas a la máscara de una unión sintética, una dentro de un agujero y otra fuera de la pieza. La unión recupera exactamente los contornos y la vista binaria de referencia y conserva la exportación DXF y la extrusión STL. Otra prueba verifica el rechazo de una región separada de tamaño apreciable. La ejecución con los JPG originales del propietario sigue pendiente.
