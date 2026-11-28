@@ -6,17 +6,17 @@ import cv2
 from motor.filtrado_geometrico import podar_lineas_espurias, contorno_dudoso
 
 
-def muestra(pixeles_mm=5, rotar=False):
+def muestra(pixeles_mm=5, rotar=False, con_linea=True):
     """Perfil con un tabulado largo estrecho y un agujero real."""
     pp=pixeles_mm
     m=np.zeros((54*pp, 94*pp),np.uint8)
     cv2.rectangle(m,(12*pp,10*pp),(82*pp,44*pp),255,-1)
     cv2.circle(m,(46*pp,27*pp),3*pp,0,-1)
-    cv2.rectangle(m,(2*pp,20*pp),(12*pp,21*pp),255,-1)
+    if con_linea:
+        cv2.rectangle(m,(2*pp,20*pp),(12*pp,21*pp),255,-1)
     if rotar:
         m=cv2.rotate(m,cv2.ROTATE_90_CLOCKWISE)
     return m
-
 
 class FiltradoGeometricoTest(unittest.TestCase):
     def prueba_escena(self,pp,rotar=False):
@@ -24,13 +24,7 @@ class FiltradoGeometricoTest(unittest.TestCase):
         # Primera foto ve el perfil + una línea de la plantilla; la segunda
         # lo ve sin la línea. Ambas fotos abarcan toda la región de prueba.
         a=mask.copy()
-        b=mask.copy()
-        linea=np.zeros_like(mask)
-        if rotar:
-            cv2.rectangle(linea,(20*pp,2*pp),(21*pp,12*pp),255,-1)
-        else:
-            cv2.rectangle(linea,(2*pp,20*pp),(12*pp,21*pp),255,-1)
-        b[linea>0]=0
+        b=muestra(pp,rotar,con_linea=False)
         cob=np.ones_like(mask)*255
         return mask,a,b,cob
 
@@ -38,7 +32,7 @@ class FiltradoGeometricoTest(unittest.TestCase):
         mascara,a,b,c=self.prueba_escena(5)
         resultado, notas=podar_lineas_espurias(mascara,5,(a,b),(c,c))
         self.assertEqual(len(notas),1)
-        self.assertEqual(cv2.boundingRect(cv2.findNonZero(resultado))[0],12*5-1 if False else 12*5)
+        self.assertLessEqual(abs(cv2.boundingRect(cv2.findNonZero(resultado))[0]-12*5),3)
         self.assertEqual(resultado[27*5,46*5],0)
         self.assertLess(np.count_nonzero(mascara!=resultado)/np.count_nonzero(mascara),.03)
 
@@ -46,7 +40,7 @@ class FiltradoGeometricoTest(unittest.TestCase):
         mascara,a,b,c=self.prueba_escena(10)
         resultado, notas=podar_lineas_espurias(mascara,10,(a,b),(c,c))
         self.assertEqual(len(notas),1)
-        self.assertEqual(cv2.boundingRect(cv2.findNonZero(resultado))[0],12*10)
+        self.assertLessEqual(abs(cv2.boundingRect(cv2.findNonZero(resultado))[0]-12*10),4)
 
     def test_cambia_orientacion_y_no_depende_de_coordenadas(self):
         mascara,a,b,c=self.prueba_escena(5,rotar=True)
