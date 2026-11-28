@@ -845,7 +845,7 @@ body:has(#cadbar[style*="flex"]) .avFloatStatus{left:170px}
 const $=id=>document.getElementById(id);
 const VERSION_UI='V2.6';
 let motorCompatible=false;
-async function verificarVersion(){try{const r=await fetch('/api/version',{cache:'no-store'});if(!r.ok)throw Error('No responde el servidor');const j=await r.json();if(j.version!==VERSION_UI)throw Error('Interfaz '+VERSION_UI+' y motor '+j.version);motorCompatible=true;$('buildTag').textContent='Motor '+j.version;buttons();}catch(e){motorCompatible=false;$('buildTag').textContent='Motor sin verificar';buttons();error('Versión incompatible o servidor antiguo: '+e.message+'; cierra esta pestaña y ejecuta Iniciar.bat.');}}
+async function verificarVersion(){try{const r=await fetch('/api/version',{cache:'no-store'});if(!r.ok)throw Error('No responde el servidor');const j=await r.json();if(j.version!==VERSION_UI)throw Error('Interfaz '+VERSION_UI+' y motor '+j.version);motorCompatible=true;$('buildTag').textContent='Motor '+j.version+' · MULTIPARTE PRUEBA';buttons();}catch(e){motorCompatible=false;$('buildTag').textContent='Motor sin verificar';buttons();error('Versión incompatible o servidor antiguo: '+e.message+'; cierra esta pestaña y ejecuta Iniciar.bat.');}}
 const state={file:null,img:null,binary:null,vector:null,scale:null,manual:null,crop:null,
   selectingCrop:false,cropPts:[],zoom:1,panX:0,panY:0,drag:false,last:null,busy:false};
 const cv=$('view'),ctx=cv.getContext('2d'),vp=$('viewport');
