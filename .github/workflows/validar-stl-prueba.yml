@@ -14,6 +14,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
@@ -40,6 +42,52 @@ jobs:
               throw "Error de sintaxis en $ruta"
             }
           }
+      - name: Probar ZIP parcial de edición CAD en Windows
+        if: runner.os == 'Windows' && contains(github.event.head_commit.message, '[entregar-edicion-cad]')
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $paquete = Join-Path $env:RUNNER_TEMP 'Edicion CAD'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'Datos Edicion CAD'
+          $env:PRUEBA_EDICION_INSTALACION = Join-Path $env:RUNNER_TEMP 'Instalacion Edicion CAD'
+          $instalacion = $env:PRUEBA_EDICION_INSTALACION
+          $internos = Join-Path $instalacion '_internal'
+          Expand-Archive -LiteralPath 'entregas/Vectorizador_V2_6_Edicion_CAD_PRUEBA_01_ACTUALIZACION.zip' -DestinationPath $paquete
+          $script = Join-Path $paquete 'Edicion_CAD.ps1'
+          $nombres = @('Vectorizador.html', 'editor.js', 'mejoras.js')
+          $manifiesto = Get-Content -Raw -LiteralPath (Join-Path $paquete 'manifiesto.json') | ConvertFrom-Json
+          New-Item -ItemType Directory -Path $internos, "$instalacion/Archivos" -Force | Out-Null
+          python -c "import os, pathlib, subprocess; p=pathlib.Path(os.environ['PRUEBA_EDICION_INSTALACION'])/'_internal'; [(p/n).write_bytes(subprocess.check_output(['git','show','6471cc6:'+n]).replace(bytes([10]),bytes([13,10]))) for n in ('Vectorizador.html','editor.js','mejoras.js')]"
+          if ($LASTEXITCODE -ne 0) { throw 'Falta la compilacion de origen' }
+          Set-Content -LiteralPath "$instalacion/Vectorizador.exe" 'Ejecutable de prueba'
+          Set-Content -LiteralPath "$instalacion/Archivos/conservar.vect" 'Proyecto de prueba'
+          Set-Content -LiteralPath "$internos/conservar.bin" 'Dependencia ajena al parche'
+          $intactos = @("$instalacion/Vectorizador.exe", "$instalacion/Archivos/conservar.vect", "$internos/conservar.bin")
+          $hashes = ($intactos | Get-FileHash).Hash -join ' '
+          $editor = Join-Path $internos 'editor.js'
+          $original = [IO.File]::ReadAllBytes($editor)
+          Add-Content -LiteralPath $editor 'cambio que identifica una base distinta'
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -RutaInstalacion $instalacion -SinConfirmar
+          if ($LASTEXITCODE -ne 1 -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Vectorizador/Copias_edicion_CAD'))) {
+            throw 'El actualizador no rechazo la base incompatible'
+          }
+          [IO.File]::WriteAllBytes($editor, $original)
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -RutaInstalacion $instalacion -SinConfirmar
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo al actualizar' }
+          foreach ($nombre in $nombres) {
+            if ((Get-FileHash (Join-Path $internos $nombre)).Hash -ine $manifiesto.archivos.$nombre.nuevo) {
+              throw "No se instalo $nombre"
+            }
+          }
+          $copia = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Vectorizador/Copias_edicion_CAD') -Directory
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Restaurar -RutaCopia $copia.FullName -SinConfirmar
+          if ($LASTEXITCODE -ne 0) { throw 'Fallo al restaurar' }
+          foreach ($nombre in $nombres) {
+            if ((Get-FileHash (Join-Path $internos $nombre)).Hash -ine $manifiesto.archivos.$nombre.base) {
+              throw "No se restauro $nombre"
+            }
+          }
+          if ((($intactos | Get-FileHash).Hash -join ' ') -ne $hashes) { throw 'Se alteraron archivos ajenos al parche' }
 
   publicar-portable:
     if: ${{ github.event_name == 'push' && contains(github.event.head_commit.message, '[publicar-update-stl]') }}

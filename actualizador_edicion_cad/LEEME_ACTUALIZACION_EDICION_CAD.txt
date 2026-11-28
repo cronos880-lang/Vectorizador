@@ -1,0 +1,22 @@
+VECTORIZADOR V2.6 — EDICIÓN CAD, PRUEBA 01
+
+ACTUALIZACIÓN PARCIAL para Windows de 64 bits sobre la PRUEBA 03,
+reparación 02 de precisión geométrica (compilación 6471cc6).
+
+Coliso, selección por Recuadro y ajuste al centro de círculos.
+Los tres archivos de interfaz se incluyen en este ZIP. La instalación
+funciona sin Internet y conserva el ejecutable y tus archivos personales.
+
+1. Cierra Vectorizador desde su icono V junto al reloj de Windows.
+2. Extrae toda la carpeta ZIP y ejecuta Actualizar_Vectorizador_Edicion_CAD.bat.
+3. Confirma la carpeta donde está instalado Vectorizador.exe.
+4. Abre Vectorizador y entra en Editar CAD.
+
+Para revertir, cierra Vectorizador y ejecuta Restaurar_Vectorizador_Edicion_CAD.bat.
+Elige la copia correspondiente. Las copias quedan en
+%LOCALAPPDATA%\Vectorizador\Copias_edicion_CAD.
+
+El instalador verifica los archivos contra la compilación de origen. Si indica
+que la base es incompatible, comprueba que ejecutas la reparación 02 de la
+PRUEBA 03 y que has elegido su carpeta de instalación. La revisión de la
+vectorización sigue pendiente. Esta prueba no cambia el motor geométrico.

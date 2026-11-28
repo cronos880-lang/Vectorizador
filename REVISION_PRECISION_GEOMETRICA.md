@@ -58,3 +58,5 @@ Las capturas del propietario sirven para localizar los defectos y motivan las re
 - **Centro de círculo.** Línea y Coliso reconocen el centro exacto al acercar el cursor y muestran una cruz con la etiqueta CENTRO. La circunferencia sigue disponible para ajustar al borde.
 
 Se verificó en Chromium el arrastre del recuadro, borrar, deshacer y rehacer, el ajuste de Línea al centro, los tres clics del coliso y su conservación al guardar y reabrir un `.vect`. Las regresiones respaldan el recuadro mixto, la conservación de dos semicírculos en el DXF reabierto y una extrusión STL de 2,5 mm con volumen y medidas de referencia.
+
+La entrega **Edición CAD, PRUEBA 01** es un ZIP de actualización parcial sobre la PRUEBA 03, reparación 02 de Windows (`6471cc6`). Contiene `Vectorizador.html`, `editor.js` y `mejoras.js` de `1222051`. Se verificaron las huellas SHA-256 de los recursos de origen contra el portable publicado. El actualizador verifica el contenido local, guarda copias de los tres recursos y comprueba su restauración en el flujo de Windows. El parche no requiere descargar un nuevo ejecutable.
