@@ -1,7 +1,7 @@
 name: Validar y preparar actualizacion STL de prueba
 on:
   push:
-    branches: [fix/diagnostico-stl-geometria]
+    branches: [fix/diagnostico-stl-geometria, feat/vectorizacion-multiparte-a4]
   workflow_dispatch:
 permissions:
   contents: write
