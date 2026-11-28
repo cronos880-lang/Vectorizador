@@ -852,7 +852,11 @@ function error(message){const el=$('errorToast');el.textContent=message;el.style
 function setProgress(p,s){$('progress').textContent=p+' %';if(s)$('details').textContent=s}
 function effective(){return state.manual||{x:state.scale?.px_mm_x??null,y:state.scale?.px_mm_y??null}}
 function ready(){const {x,y}=effective();return Number.isFinite(x)&&x>0&&Number.isFinite(y)&&y>0}
-function buttons(){$('multiBtn').disabled=!motorCompatible||state.busy;$('projectSave').disabled=!motorCompatible||!state.img||state.busy;$('extrudeBtn').disabled=!motorCompatible||!state.vector||state.busy;$('cadToggle').disabled=!motorCompatible||!state.vector||state.busy;$('convertBtn').disabled=!motorCompatible||!state.img||state.busy;$('exportBtn').disabled=!motorCompatible||!state.vector||state.busy;$('retryScale').disabled=!motorCompatible||!state.img||state.busy}
+function buttons(){const esMultiparte=!!state.vector?.origen_multiparte;
+ $('multiBtn').disabled=!motorCompatible||state.busy;
+ $('threshold').disabled=esMultiparte;$('recoverHoles').disabled=esMultiparte;
+ $('cropBtn').disabled=esMultiparte;$('clearCrop').disabled=esMultiparte;
+ $('projectSave').disabled=!motorCompatible||!state.img||state.busy;$('extrudeBtn').disabled=!motorCompatible||!state.vector||state.busy;$('cadToggle').disabled=!motorCompatible||!state.vector||state.busy;$('convertBtn').disabled=!motorCompatible||!state.img||state.busy||esMultiparte;$('exportBtn').disabled=!motorCompatible||!state.vector||state.busy;$('retryScale').disabled=!motorCompatible||!state.img||state.busy||esMultiparte}
 function resize(){const dpr=devicePixelRatio||1;cv.width=Math.round(vp.clientWidth*dpr);cv.height=Math.round(vp.clientHeight*dpr);redraw()}
 function fit(){if(cad.active){cadFit();return}state.zoom=1;state.panX=0;state.panY=0;redraw()}
 function factor(){return Math.min(cv.width/state.img.naturalWidth,cv.height/state.img.naturalHeight)*.96*state.zoom}
