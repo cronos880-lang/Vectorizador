@@ -14,6 +14,7 @@ import numpy as np
 
 from motor.marcadores_a4 import calibracion_marcadores, detectar_marcadores
 from motor.vectorizar import decodificar
+from motor.filtrado_geometrico import podar_lineas_espurias, contorno_dudoso
 
 PIXELS_MM = 5.0
 MAX_CANVAS_PIXELS = 12_000_000
@@ -127,6 +128,11 @@ def _canvas(a: dict, b: dict, T: np.ndarray):
                             flags=cv2.INTER_NEAREST)
         for x, H in zip((a, b), matrices)
     ]
+    coberturas = [
+        cv2.warpPerspective(np.full(x['gris'].shape, 255, np.uint8),
+                            ajuste @ H, (ancho, alto), flags=cv2.INTER_NEAREST)
+        for x, H in zip((a, b), matrices)
+    ]
     coincidente = np.count_nonzero(cv2.bitwise_and(*máscaras))
     total = np.count_nonzero(cv2.bitwise_or(*máscaras))
     if total < 1000 or coincidente / total < .20 or coincidente / total > .96:
@@ -140,7 +146,11 @@ def _canvas(a: dict, b: dict, T: np.ndarray):
     n, etiquetas, estadisticas, _ = cv2.connectedComponentsWithStats(unida, 8)
     indice = 1 + np.argmax(estadisticas[1:, cv2.CC_STAT_AREA])
     unida = np.uint8(etiquetas == indice) * 255
-    return unida, coincidente / total
+    # Podar SOLO las ramificaciones lineales negadas por otra fotografía
+    # que realmente cubra la zona: nunca recortar perfiles sin evidencia.
+    unida, filamentos = podar_lineas_espurias(
+        unida, PIXELS_MM, tuple(máscaras), tuple(coberturas))
+    return unida, coincidente / total, filamentos
 
 
 def _contornos(mascara: np.ndarray) -> list[dict]:
@@ -169,6 +179,10 @@ def _contornos(mascara: np.ndarray) -> list[dict]:
             'area_px2': round(float(cv2.contourArea(curva)), 2),
         }
         if i != exterior[0]:
+            if contorno_dudoso(curva, PIXELS_MM):
+                item['revision_recomendada'] = True
+                item['motivo_revision'] = ('Hueco pequeño e irregular: podría ser '
+                                          'un reflejo o un detalle de la superficie.')
             perimetro = cv2.arcLength(curva, True)
             area = float(cv2.contourArea(curva))
             (cx, cy), radio = cv2.minEnclosingCircle(curva)
@@ -190,8 +204,9 @@ def unir_dos_fotos(foto1: bytes, foto2: bytes, umbral: int = 120) -> dict:
     if a['cal']['plantilla'] != b['cal']['plantilla']:
         raise ValueError('Ambas fotografías deben utilizar la misma versión de plantilla A4.')
     T, coincidencias, error = _alinear_pieza(a, b)
-    mascara, cobertura = _canvas(a, b, T)
+    mascara, cobertura, filamentos = _canvas(a, b, T)
     loops = _contornos(mascara)
+    dudosos = sum(bool(x.get('revision_recomendada')) for x in loops)
     fondo = np.where(mascara > 0, 30, 250).astype(np.uint8)
     fondo = cv2.cvtColor(fondo, cv2.COLOR_GRAY2BGR)
     ok, png = cv2.imencode('.png', fondo, [cv2.IMWRITE_PNG_COMPRESSION, 6])
@@ -219,11 +234,15 @@ def unir_dos_fotos(foto1: bytes, foto2: bytes, umbral: int = 120) -> dict:
             'pieza_detectada': True, 'escala_disponible': True, 'codigo': 'REVISION',
             'mensaje': ('Pieza multiparte unificada. Comprueba visualmente perímetro, '
                         'agujeros, letras/texturas y cotas antes de exportar o fabricar. '
-                        f'Error de alineación {error:.2f} mm (no es el error dimensional real).'),
+                        f'Error de alineación {error:.2f} mm (no es el error dimensional real). '
+                        f'Prolongaciones falsas eliminadas: {len(filamentos)}. '
+                        f'Huecos pequeños a revisar: {dudosos}.'),
             'solucion': 'Corrige los contornos en Editar CAD si hay agujeros o trazos espurios.',
         },
         'union': {
             'coincidencias': coincidencias, 'error_alineacion_mm': round(error, 3),
+            'prolongaciones_descartadas': len(filamentos),
+            'huecos_revision': dudosos,
             'cobertura_comun': round(float(cobertura), 4),
             'ancho_aproximado_mm': round((xs.max()-xs.min()) / PIXELS_MM, 2),
             'alto_aproximado_mm': round((ys.max()-ys.min()) / PIXELS_MM, 2),
