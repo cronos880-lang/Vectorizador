@@ -33,11 +33,10 @@ jobs:
             $errores=$null
             $tokens=$null
             [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $ruta).Path,[ref]$tokens,[ref]$errores) | Out-Null
-            if ($errores.Count -gt 0) { foreach($error in $errores){Write-Error $error}; throw "Error de sintaxis en $ruta" }
-          }
-          if ($errores.Count -gt 0) {
-            foreach($error in $errores){Write-Error $error}
-            throw "Error de sintaxis en actualizador PowerShell"
+            if ($errores.Count -gt 0) {
+              foreach($incidencia in $errores) { Write-Host ("Sintaxis "+$ruta+": "+$incidencia.Message) }
+              throw "Error de sintaxis en $ruta"
+            }
           }
 
   publicar-portable:
