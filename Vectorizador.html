@@ -923,7 +923,7 @@ async function vectorizar(){if(!state.file||state.busy)return;
  catch(e){state.vector=null;$('diagnosticInfo').textContent='No se ha podido vectorizar: '+e.message+' Prueba otro contraste o delimita la pieza.';setProgress(0,'Error de vectorización');error(e.message)}finally{state.busy=false;buttons()}}
 async function unirFotosMultiparte(ficheros){
  if(ficheros.length!==2){error('Selecciona exactamente dos fotos parciales de la misma pieza.');return}
- if(ficheros.some(f=>!/^image\\/(jpeg|png)$/.test(f.type)||f.size>20*1024*1024)){
+ if(ficheros.some(f=>!/^image\/(jpeg|png)$/.test(f.type)||f.size>20*1024*1024)){
   error('Solo se admiten JPG o PNG de hasta 20 MB cada uno.');return
  }
  if(state.busy||!motorCompatible)return;
