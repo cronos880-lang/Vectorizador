@@ -96,9 +96,19 @@ def main():
             raise RuntimeError('Error en la extrusión STL empaquetada.')
         if not (servidor.ROOT/'Vectorizador.html').exists():
             raise RuntimeError('No se incluyó la interfaz en el EXE.')
+        from motor.multiparte import unir_dos_fotos
+        import cv2
+        if not callable(unir_dos_fotos) or not hasattr(cv2, 'SIFT_create'):
+            raise RuntimeError('El módulo de unión multiparte no está disponible en el EXE.')
+        ruta_multiparte='/api/vectorizar-multiparte'
+        if ruta_multiparte not in {ruta.path for ruta in servidor.app.routes}:
+            raise RuntimeError('La API multiparte no se ha incluido en el EXE.')
+        if 'id="multiBtn"' not in (servidor.ROOT/'Vectorizador.html').read_text(encoding='utf-8'):
+            raise RuntimeError('Falta el botón Unir 2 fotos en el EXE.')
         Path(ruta_smoke).write_text(
             json.dumps({'version':servidor.VERSION,'grosor_mm':info['grosor_mm'],
-                        'triangulos':info['triangulos'],'stl_bytes':len(stl)}),
+                        'triangulos':info['triangulos'],'stl_bytes':len(stl),
+                        'multiparte':True}),
             encoding='utf-8')
         return
 
