@@ -1,0 +1,40 @@
+VECTORIZADOR V2.6 - CONTORNOS MULTIPARTE (PRUEBA 02)
+========================================================
+TIPO: ACTUALIZACION de prueba sobre instalacion existente de Windows 64 bits.
+BASE: Vectorizador V2.6 instalada o V2.6 con parche STL/MULTIPARTE anterior.
+NO ES UNA NUEVA VERSION OFICIAL. No hace falta Python.
+
+INSTALACION
+1. Cierra completamente Vectorizador, tambien desde icono V en la bandeja.
+2. Extrae TODO el ZIP en una carpeta temporal NUEVA.
+3. Ejecuta Actualizar_Vectorizador_Contornos.bat.
+4. Comprueba y confirma la carpeta donde esta Vectorizador.exe.
+5. El script descarga la aplicacion compilada desde GitHub, comprueba SHA256,
+   guarda copia de los archivos que va a sustituir y actualiza la instalacion.
+6. Abre Vectorizador desde el acceso directo que ya usas.
+
+PRUEBA DE LA MEJORA
+1. Pulsa Unir 2 fotos y selecciona las dos mitades de una pieza grande.
+2. Verifica que desaparecen las prolongaciones falsas de la plantilla A4.
+3. Examina en el editor 2D los agujeros irregulares marcados en ambar
+   discontinuo; NO se eliminan automaticamente para evitar perder huecos reales.
+4. Revisa las cotas X/Y, el contorno, DXF y STL antes de fabricar.
+5. La extrusión STL conserva la reparacion experimental de la prueba anterior.
+
+DATOS Y RECUPERACION
+- No desinstales ni borres la version que tienes.
+- Fotos, DXF, STL y proyectos .vect se guardan aparte en:
+  %LOCALAPPDATA%\Vectorizador\Archivos
+  El actualizador no borra ni modifica esa carpeta.
+- Se hace copia de los archivos sustituidos en:
+  %LOCALAPPDATA%\Vectorizador\Copias_actualizacion_Contornos\Antes_Contornos_*
+- Para volver atras cierra Vectorizador y ejecuta
+  Restaurar_Vectorizador_Contornos.bat. Elige la copia y confirma.
+- Si Windows no permite escribir, ejecuta el BAT como administrador
+  tras revisar el directorio identificado. Si falta _internal se cancela.
+- La descarga del ejecutable necesita conexion a Internet.
+- Si un paso falla, no declares instalada la actualizacion y guarda el error.
+
+RELEASE: multiparte-contornos-prueba-20261128
+RAMA: fix/multiparte-contornos-genericos
+ESTADO: Pendiente de validacion real en el Windows del propietario.
