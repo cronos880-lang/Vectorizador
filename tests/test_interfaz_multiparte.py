@@ -19,7 +19,7 @@ class InterfazMultiparteTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'),'Node.js no disponible')
     def test_sintaxis_javascript_embebido(self):
         html=(Path(__file__).resolve().parents[1]/'Vectorizador.html').read_text('utf-8')
-        scripts=re.findall(r'<script(?:\\s[^>]*)?>([\\s\\S]*?)</script>',html)
+        scripts=re.findall(r'<script(?:\s[^>]*)?>([\s\S]*?)</script>',html)
         self.assertTrue(scripts)
         for js in scripts:
             if not js.strip():continue
