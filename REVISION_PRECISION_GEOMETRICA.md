@@ -60,3 +60,10 @@ Las capturas del propietario sirven para localizar los defectos y motivan las re
 Se verificó en Chromium el arrastre del recuadro, borrar, deshacer y rehacer, el ajuste de Línea al centro, los tres clics del coliso y su conservación al guardar y reabrir un `.vect`. Las regresiones respaldan el recuadro mixto, la conservación de dos semicírculos en el DXF reabierto y una extrusión STL de 2,5 mm con volumen y medidas de referencia.
 
 La entrega **Edición CAD, PRUEBA 01** es un ZIP de actualización parcial sobre la PRUEBA 03, reparación 02 de Windows (`6471cc6`). Contiene `Vectorizador.html`, `editor.js` y `mejoras.js` de `1222051`. Se verificaron las huellas SHA-256 de los recursos de origen contra el portable publicado. El actualizador verifica el contenido local, guarda copias de los tres recursos y comprueba su restauración en el flujo de Windows. El parche no requiere descargar un nuevo ejecutable.
+
+## Edición CAD, PRUEBA 02
+
+El propietario confirmó que el recuadro de borrado funciona. La revisión se centró en dos puntos del editor.
+
+- El código anterior convertía el puntero suponiendo que cada píxel CSS correspondía exactamente a `devicePixelRatio` píxeles del lienzo. Ahora usa el rectángulo medido en pantalla y las dimensiones reales del lienzo. Las herramientas de dibujo muestran una cruz anclada al puntero sin ajuste y una marca diferenciada cuando se captura un punto geométrico. Se probó en Chromium con escala de dispositivo 1,25 y el lienzo reescalado en ambos ejes. Queda pendiente confirmar el resultado en la pantalla del propietario.
+- El coliso muestra longitud total de extremo a extremo y diámetro de los semicírculos. Las dos cotas se pueden editar conservando el centro y el eje. Se reconoce la misma geometría en proyectos `.vect` anteriores, incluso con el orden de vértices invertido. Se verificaron el cambio de cotas en navegador, deshacer y rehacer, la reapertura del proyecto, los arcos en DXF y el volumen STL.

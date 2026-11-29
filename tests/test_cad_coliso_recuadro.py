@@ -26,12 +26,25 @@ const vm = require('node:vm');
 const editor = fs.readFileSync('editor.js', 'utf8');
 const prueba = fs.readFileSync(0, 'utf8');
 const document = {getElementById:()=>({style:{}})};
-vm.runInNewContext(editor + '\n' + prueba, {assert, console, document, redraw:()=>{}});
+const cv = {width: 843, height: 527, getBoundingClientRect:()=>({
+    left:31.75,top:91.25,width:576.5,height:335.25
+})};
+vm.runInNewContext(editor + '\n' + prueba, {assert, console, document, cv, devicePixelRatio:1.25, redraw:()=>{}});
 """
         resultado = subprocess.run(['node', '-e', codigo], input=prueba, cwd=ROOT,
                                    capture_output=True, text=True)
         self.assertEqual(resultado.returncode, 0, resultado.stderr)
         return resultado.stdout
+
+    def test_puntero_usa_el_rectangulo_real_y_la_resolucion_del_lienzo(self):
+        self.ejecutar(r"""
+cad.view={x:82,y:454,s:6};
+const punto=[37,19],mapa=cadScreen(punto),r=cv.getBoundingClientRect();
+const evento={clientX:r.left+mapa[0]*r.width/cv.width,
+              clientY:r.top+mapa[1]*r.height/cv.height};
+const real=cadAt(...cadCanvasPos(evento));
+assert.ok(Math.hypot(real[0]-punto[0],real[1]-punto[1])<1e-10);
+""")
 
     def test_coliso_es_cerrado_y_conserva_semicirculos_en_dxf_y_stl(self):
         texto = self.ejecutar(r"""
@@ -54,6 +67,35 @@ console.log(JSON.stringify(vertices));
         malla, info = construir_stl(entidades, 2.5, precision_stl='maxima')
         np.testing.assert_allclose(np.ptp(triangulos_stl(malla).reshape(-1, 3), axis=0), [30, 28, 2.5])
         self.assertAlmostEqual(info['volumen_mm3'], (30*28 - 10*4 - np.pi*4) * 2.5, delta=.3)
+
+    def test_acota_un_coliso_guardado_y_lo_redimensiona_desde_su_centro(self):
+        texto = self.ejecutar(r"""
+const segmentos=cadVerticesColiso([10,10],[16,18],2);
+const sentidoInverso=segmentos.slice().reverse().map(([x,y],i)=>[x,y,i%2?-1:0]);
+const guardado={tipo:'polyline',cerrada:true,vertices:sentidoInverso.slice(1).concat(sentidoInverso.slice(0,1))};
+const medidas=cadMedidasColiso(guardado);
+assert.ok(Math.abs(medidas.longitud-14)<1e-10);
+assert.ok(Math.abs(medidas.diametro-4)<1e-10);
+assert.equal(cadRedimensionarColiso(medidas,6,6),null);
+const vertices=cadRedimensionarColiso(medidas,18.5,5.25);
+const resultado=cadMedidasColiso({...guardado,vertices});
+assert.ok(Math.abs(resultado.longitud-18.5)<1e-10);
+assert.ok(Math.abs(resultado.diametro-5.25)<1e-10);
+for(const k of [0,1])assert.ok(Math.abs(resultado.a[k]+resultado.b[k]-medidas.a[k]-medidas.b[k])<1e-10);
+const cruz=(resultado.a[0]-resultado.b[0])*(medidas.a[1]-medidas.b[1])-
+           (resultado.a[1]-resultado.b[1])*(medidas.a[0]-medidas.b[0]);
+assert.ok(Math.abs(cruz)<1e-10);
+vertices[0][0]+=.5;
+assert.equal(cadMedidasColiso({...guardado,vertices}),null);
+console.log(JSON.stringify(cadRedimensionarColiso(medidas,18.5,5.25)));
+""")
+        agujero = {'id': 'medido', 'tipo': 'polyline', 'cerrada': True,
+                   'capa': 'AGUJEROS', 'vertices': json.loads(texto)}
+        exterior = {'id': 'pieza', 'tipo': 'rectangle', 'capa': 'CONTORNO_EXTERIOR',
+                    'a': [0, 0], 'b': [30, 28]}
+        _, info = construir_stl([exterior, agujero], 2.5, precision_stl='maxima')
+        area = (18.5 - 5.25) * 5.25 + np.pi * (5.25/2)**2
+        self.assertAlmostEqual(info['volumen_mm3'], (30*28-area)*2.5, delta=.3)
 
     def test_recuadro_borra_restos_y_tramos_en_un_unico_deshacer(self):
         self.ejecutar(r"""
