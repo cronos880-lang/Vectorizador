@@ -20,6 +20,7 @@ button.primary{background:#3579e5;color:white;border-color:#4187f8}button.primar
 .viewport{position:relative;min-height:0;flex:1;background:radial-gradient(ellipse at 55% 42%,#212b3a 0%,#111924 70%,#0b111a 100%);overflow:hidden}
 #view{display:block;width:100%;height:100%;cursor:grab;touch-action:none}#view.dragging{cursor:grabbing}#view.calibrating{cursor:crosshair}
 #view.calibrating.cadPuntero{cursor:none}
+#view.desplazandoCAD{cursor:grabbing}
 .view-pill{position:absolute;left:19px;top:18px;font-size:12px;color:#acb8c8;background:#101722ce;border:1px solid #303c4c;padding:6px 10px;border-radius:8px;pointer-events:none}
 .empty{position:absolute;top:47%;left:50%;transform:translate(-50%,-50%);pointer-events:none;text-align:center;width:min(90%,420px)}
 .empty-symbol{width:64px;height:64px;display:grid;place-items:center;margin:0 auto 16px;color:#7c9cbf;border:1px dashed #53647a;border-radius:16px;background:#1d29383f}
@@ -1517,6 +1518,7 @@ $('cropBtn').onclick=cropStart;$('clearCrop').onclick=()=>{state.crop=null;cadDi
 cv.addEventListener('pointerdown',e=>{if(cad.active){cadScreenDown(e);return}if(!state.img)return;if(state.selectingCrop){imgClick(photoPos(e));return}state.drag=true;state.last={x:e.clientX,y:e.clientY};cv.setPointerCapture(e.pointerId);cv.classList.add('dragging')});
 cv.addEventListener('pointermove',e=>{if(cad.active){cadScreenMove(e);return}if(!state.drag)return;state.panX+=e.clientX-state.last.x;state.panY+=e.clientY-state.last.y;state.last={x:e.clientX,y:e.clientY};redraw()});
 cv.addEventListener('pointerleave',()=>{if(cad.active)cadSalidaPuntero()});
+cv.addEventListener('contextmenu',e=>{if(cad.active)e.preventDefault()});
 cv.addEventListener('pointerup',e=>{if(cad.active){cadScreenUp(e);return}state.drag=false;cv.classList.remove('dragging')});cv.addEventListener('pointercancel',e=>{if(cad.active){cadScreenUp(e);return}state.drag=false;cv.classList.remove('dragging')});
 cv.addEventListener('wheel',e=>{if(cad.active){e.preventDefault();cadWheel(e);return}if(!state.img)return;e.preventDefault();state.zoom=Math.min(24,Math.max(.3,state.zoom*(e.deltaY>0?.9:1.1)));redraw()},{passive:false});
 window.addEventListener('keydown',e=>{if(cadKey(e))return;if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='o'){e.preventDefault();$('fileInput').value='';$('fileInput').click()}if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='n'){e.preventDefault();reset()}if(e.key.toLowerCase()==='f'&&!['INPUT','TEXTAREA'].includes(document.activeElement.tagName))fit();if(e.key==='Escape'){if($('fotoBackdrop').style.display==='flex'){cerrarFotos();return}cropCancel()}});

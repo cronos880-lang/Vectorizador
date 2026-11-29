@@ -67,3 +67,7 @@ El propietario confirmó que el recuadro de borrado funciona. La revisión se ce
 
 - El código anterior convertía el puntero suponiendo que cada píxel CSS correspondía exactamente a `devicePixelRatio` píxeles del lienzo. Ahora usa el rectángulo medido en pantalla y las dimensiones reales del lienzo. Las herramientas de dibujo muestran una cruz anclada al puntero sin ajuste y una marca diferenciada cuando se captura un punto geométrico. Se probó en Chromium con escala de dispositivo 1,25 y el lienzo reescalado en ambos ejes. Queda pendiente confirmar el resultado en la pantalla del propietario.
 - El coliso muestra longitud total de extremo a extremo y diámetro de los semicírculos. Las dos cotas se pueden editar conservando el centro y el eje. Se reconoce la misma geometría en proyectos `.vect` anteriores, incluso con el orden de vértices invertido. Se verificaron el cambio de cotas en navegador, deshacer y rehacer, la reapertura del proyecto, los arcos en DXF y el volumen STL.
+
+## Edición CAD, PRUEBA 03
+
+Línea, Coliso y Medir reconocen el punto medio entre los centros de los dos semicírculos de un coliso. El ajuste muestra **CENTRO DEL COLISO** y mantiene la captura al borde fuera de la zona central. En el editor CAD, arrastrar con el botón derecho traslada la vista, incluida la fotografía de fondo, y conserva el borrador, el zoom y el historial de edición.

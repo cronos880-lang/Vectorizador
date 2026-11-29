@@ -35,7 +35,7 @@ async function cadIniciar(){
 }
 function cadSalir(){
  if(!cad.active)return;
- cad.active=false;cad.draft=null;cad.drag=null;cad.marco=null;cadOcultarPuntero();
+ cad.active=false;cad.draft=null;cad.drag=null;cad.marco=null;cadOcultarPuntero();cadFinDesplazamiento();
  cadEl('cadbar').style.display='none';cadEl('cadPanel').style.display='none';cadEl('vectorPanel').style.display='block';
  cadEl('cadToggle').textContent='Editar CAD';
  cadEl('viewPill').textContent=cad.dirty?'Vista automática · CAD editado pendiente de exportar':'Contornos automáticos · DXF';
@@ -47,7 +47,7 @@ function cadDisable(){
  cad.selected=null;cad.selectedSegment=null;cad.selectedSegments=[];cad.selectedIds=[];cad.snap=null;cad.angleSnap=null;cad.lastJoints=[];cad.pendingJoints=[];cad.dirty=false;cad.drag=null;cad.draft=null;
  cad.bg={visible:false,opacity:.45,image:null,bounds:null,loading:false};cad.marco=null;
  cadEl('cadbar').style.display='none';cadEl('cadPanel').style.display='none';cadEl('vectorPanel').style.display='block';
- cadEl('cadToggle').textContent='Editar CAD';cv.classList.remove('calibrating');cadOcultarPuntero();
+ cadEl('cadToggle').textContent='Editar CAD';cv.classList.remove('calibrating');cadOcultarPuntero();cadFinDesplazamiento();
 }
 async function cadFondoActivar(visible){
  cad.bg.visible=visible;
@@ -77,6 +77,7 @@ function cadRestaurar(){if(!confirm('¿Restaurar todos los contornos originales?
 function cadSetTool(t){if(!['select','segment','line','circle','arc','curve','rectangle','pan','measure','marco','coliso'].includes(t))return;
  cad.tool=t;cad.draft=null;cad.drag=null;cad.marco=null;cad.snap=null;cad.angleSnap=null;cad.pendingJoints=[];cad.selectedSegment=null;cad.selectedSegments=[];cad.selected=null;cad.selectedIds=[];
  cadOcultarPuntero();
+ cadFinDesplazamiento();
  for(const b of document.querySelectorAll('[data-cad-tool]'))b.classList.toggle('active',b.dataset.cadTool===t);
  const indicacion=cadEl('cadMode');
  indicacion.hidden=!['line','marco','coliso'].includes(t);
@@ -109,6 +110,7 @@ function cadCanvasPos(e){
  return [(e.clientX-rect.left)*cv.width/rect.width,(e.clientY-rect.top)*cv.height/rect.height];
 }
 function cadOcultarPuntero(){cad.puntero=null;cv.classList.remove('cadPuntero')}
+function cadFinDesplazamiento(){cad.panning=null;cv.classList.remove('desplazandoCAD')}
 function cadMostrarPuntero(e,p){
  const visible=e.pointerType==='mouse'&&!e.altKey&&e.button!==1&&!cad.panning&&cv.classList.contains('calibrating');
  if(!visible){cadOcultarPuntero();return}
@@ -410,7 +412,14 @@ function cadSnapPoint(q,excludeId=null){
   if(d<vertexDist&&d<limit){vertexDist=d;nearVertex={point:[p[0],p[1]],label,id,kind}};
  };
  for(const e of cad.entities){if(e.id===excludeId)continue;
-  if(e.tipo==='polyline'){for(const p of e.vertices)vertex(p,'Vértice',e.id);}
+  if(e.tipo==='polyline'){
+   for(const p of e.vertices)vertex(p,'Vértice',e.id);
+   const coliso=['line','coliso','measure'].includes(cad.tool)?cadMedidasColiso(e):null;
+   if(coliso){
+    const {a,b,diametro}=coliso;
+    vertex([(a[0]+b[0])/2,(a[1]+b[1])/2],'Centro del coliso',e.id,'centro',diametro/4);
+   }
+  }
   else if(['line','arc','curve'].includes(e.tipo)){
    vertex(e.a,'Extremo',e.id);vertex(e.b,'Extremo',e.id);
   }else if(e.tipo==='rectangle'){
@@ -748,7 +757,7 @@ function cadDraw(){const dpr=devicePixelRatio||1;cadGrid(ctx);
   let label='● UNIÓN · '+cad.snap.label;
   if(cad.snap.kind==='centro'){
    ctx.moveTo(x-r,y);ctx.lineTo(x+r,y);ctx.moveTo(x,y-r);ctx.lineTo(x,y+r);ctx.stroke();
-   label='CENTRO';
+   label=cad.snap.label.toUpperCase();
   }else{
    ctx.arc(x,y,2.3*dpr,0,2*Math.PI);ctx.fill();
    if(cad.snap.kind==='medio')label='◆ PUNTO MEDIO';
@@ -756,10 +765,15 @@ function cadDraw(){const dpr=devicePixelRatio||1;cadGrid(ctx);
   ctx.font=`${11*dpr}px system-ui`;ctx.fillText(label,x+10*dpr,y-11*dpr);ctx.restore();
  }
 }
-function cadScreenDown(e){if(!cad.active||e.button!==0&&e.button!==1)return;
+function cadScreenDown(e){if(!cad.active||![0,1,2].includes(e.button))return;
  const s=cadCanvasPos(e),raw=cadAt(...s);
+ if(cad.tool==='pan'||e.button===1||e.button===2||e.altKey){
+  e.preventDefault();
+  cad.panning={x:s[0],y:s[1],ox:cad.view.x,oy:cad.view.y};
+  cadOcultarPuntero();cad.snap=null;cad.angleSnap=null;
+  cv.classList.add('desplazandoCAD');cv.setPointerCapture(e.pointerId);redraw();return;
+ }
  cadMostrarPuntero(e,s);
- if(cad.tool==='pan'||e.button===1||e.altKey){cad.panning={x:s[0],y:s[1],ox:cad.view.x,oy:cad.view.y};cv.setPointerCapture(e.pointerId);return}
  if(cad.tool==='marco'){cad.marco={inicio:s,fin:s};cv.setPointerCapture(e.pointerId);redraw();return}
  const drawing=['line','arc','curve','rectangle','circle','coliso'].includes(cad.tool);
  const found=drawing?cadResolverPunto(raw):null;const hitSnap=found?.snap||null;
@@ -859,13 +873,13 @@ function cadScreenDown(e){if(!cad.active||e.button!==0&&e.button!==1)return;
 }
 function cadScreenMove(e){if(!cad.active)return;
  const p=cadCanvasPos(e),raw=cadAt(...p);
+ if(cad.panning){cad.view.x=cad.panning.ox+p[0]-cad.panning.x;cad.view.y=cad.panning.oy+p[1]-cad.panning.y;redraw();return}
  cadMostrarPuntero(e,p);
  if(cad.marco){cad.marco.fin=p;redraw();return}
  const snapping=['line','arc','curve','rectangle','circle','measure','coliso'].includes(cad.tool)||(cad.tool==='select'&&cad.drag?.handle!==null&&cad.drag?.handle!==undefined);
- const found=cad.panning||!snapping?null:cadResolverPunto(raw);
+ const found=snapping?cadResolverPunto(raw):null;
  cad.snap=found?.snap||null;cad.angleSnap=found?.angle||null;
  const q=found?found.point:raw;cad.mouse=q;
- if(cad.panning){cad.view.x=cad.panning.ox+p[0]-cad.panning.x;cad.view.y=cad.panning.oy+p[1]-cad.panning.y;redraw();return}
  if(cad.drag){const d=cad.drag,start=d.start,ent=cadCopy(d.base);
   const dx=q[0]-start[0],dy=q[1]-start[1];
   if(d.handle!==null)cadEditHandle(ent,d.handle,q);else {cadMove(ent,raw[0]-start[0],raw[1]-start[1]);cad.mouse=raw;}
@@ -874,6 +888,11 @@ function cadScreenMove(e){if(!cad.active)return;
  cad.mouse=q;redraw();
 }
 function cadScreenUp(e){
+ if(cad.panning){
+  cadFinDesplazamiento();
+  if(e.type==='pointerup')cadScreenMove(e);else redraw();
+  return;
+ }
  if(e.type==='pointercancel')cadOcultarPuntero();
  if(cad.marco){
   const {inicio}=cad.marco;
@@ -892,7 +911,6 @@ function cadScreenUp(e){
   else if(cad.mouse)cadMove(ent,cad.mouse[0]-d.start[0],cad.mouse[1]-d.start[1]);
   cad.entities[cad.entities.findIndex(e=>e.id===ent.id)]=ent;
   cadRefresh();redraw()}}
- cad.panning=null;
 }
 function cadWheel(e){const p=cadCanvasPos(e),w=cadAt(...p),fac=e.deltaY>0?.87:1.15;
  cad.view.s=Math.min(3000,Math.max(.1,cad.view.s*fac));cad.view.x=p[0]-w[0]*cad.view.s;

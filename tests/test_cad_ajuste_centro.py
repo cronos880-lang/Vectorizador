@@ -47,6 +47,14 @@ assert.equal(final.snap.kind, 'centro');
 assert.equal(final.point[0], 7);
 assert.equal(final.point[1], 13);
 assert.equal(final.angle, null);
+const slot={id:'ranura',tipo:'polyline',cerrada:true,vertices:cadVerticesColiso([4,6],[10,14],2)};
+cad.entities=[slot];cad.draft=null;cad.view.s=12;
+const medio=cadResolverPunto([7.25,9.7]);
+assert.equal(medio.snap.label,'Centro del coliso');
+assert.equal(medio.snap.kind,'centro');
+assert.equal(medio.point[0],7);
+assert.equal(medio.point[1],10);
+assert.notEqual(cadResolverPunto([8.6,8.8]).snap.kind,'centro');
 `;
 vm.runInNewContext(editor + '\n' + pruebas, {assert, devicePixelRatio:2});
 """
