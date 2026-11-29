@@ -55,6 +55,21 @@ assert.equal(medio.snap.kind,'centro');
 assert.equal(medio.point[0],7);
 assert.equal(medio.point[1],10);
 assert.notEqual(cadResolverPunto([8.6,8.8]).snap.kind,'centro');
+
+cad.entities=[];cad.draft={first:[0,0]};
+cad.mouse=cadResolverPunto([.4,20]).point;
+assert.equal(cad.mouse[0],0);
+assert.equal(cadCotaViva(),'Vertical · 20.000 mm');
+cad.mouse=cadResolverPunto([20,.4]).point;
+assert.equal(cadCotaViva(),'Horizontal · 20.000 mm');
+assert.equal(cadResolverPunto([4,5]).point[0],4);
+cad.tool='coliso';cad.mouse=[6,8];
+assert.equal(cadCotaViva(),'Entre centros 10.000 mm');
+cad.draft.second=[10,0];cad.mouse=[3,2];
+assert.equal(cadCotaViva(),'Ø 4.000 · L total 14.000 mm');
+cad.tool='measure';cad.draft=null;cad.measure={mode:'points',start:[0,0],end:null};
+cad.mouse=[3,4];assert.equal(cadCotaViva(),'Distancia 5.000 mm');
+cad.measure.end=[3,4];assert.equal(cadCotaViva(),'');
 `;
 vm.runInNewContext(editor + '\n' + pruebas, {assert, devicePixelRatio:2});
 """

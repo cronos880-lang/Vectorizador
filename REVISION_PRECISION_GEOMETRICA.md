@@ -71,3 +71,7 @@ El propietario confirmó que el recuadro de borrado funciona. La revisión se ce
 ## Edición CAD, PRUEBA 03
 
 Línea, Coliso y Medir reconocen el punto medio entre los centros de los dos semicírculos de un coliso. El ajuste muestra **CENTRO DEL COLISO** y mantiene la captura al borde fuera de la zona central. En el editor CAD, arrastrar con el botón derecho traslada la vista, incluida la fotografía de fondo, y conserva el borrador, el zoom y el historial de edición.
+
+## Edición CAD, PRUEBA 04
+
+La línea indica Horizontal o Vertical durante el dibujo y ajusta a esos ejes al acercarse, con prioridad para los puntos de ajuste exactos y la escuadra existente. Coliso muestra en directo la distancia entre centros en el primer tramo y el diámetro y la longitud total en el segundo. Medir muestra la distancia provisional entre el primer punto y el puntero, y conserva la medida fijada con el segundo clic. Se probaron los tres flujos en Chromium y pasaron las 56 regresiones. Se mantienen el ajuste posterior de cotas y el desplazamiento con botón derecho.

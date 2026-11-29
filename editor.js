@@ -484,6 +484,14 @@ function cadResolverPunto(q){
   }
  }
  if(angle)return{point:angle.point,snap:(!snap||snap.kind==='trazado')?null:snap,angle};
+ if(!snap&&cad.tool==='line'&&cad.draft?.first){
+  const a=cad.draft.first,dx=Math.abs(q[0]-a[0]),dy=Math.abs(q[1]-a[1]);
+  const dpr=devicePixelRatio||1,mayor=Math.max(dx,dy);
+  const limite=Math.min(8*dpr/cad.view.s,.09*mayor);
+  if(mayor*cad.view.s>=8*dpr&&Math.min(dx,dy)<=limite){
+   return {point:dx>=dy?[q[0],a[1]]:[a[0],q[1]],snap:null,angle:null};
+  }
+ }
  return{point:chosen,snap,angle:null};
 }
 function cadConfirmarUniones(){
@@ -628,6 +636,28 @@ function cadRedimensionarColiso(coliso,longitud,diametro){
  const dx=(b[0]-a[0])*f,dy=(b[1]-a[1])*f;
  return cadVerticesColiso([medio[0]-dx,medio[1]-dy],[medio[0]+dx,medio[1]+dy],diametro/2);
 }
+function cadAlineacionLinea(a,b){
+ const dx=Math.abs(b[0]-a[0]),dy=Math.abs(b[1]-a[1]);
+ if(Math.hypot(dx,dy)*cad.view.s<8*(devicePixelRatio||1))return '';
+ return dy<1e-8?'Horizontal':dx<1e-8?'Vertical':'';
+}
+function cadCotaViva(){
+ const q=cad.mouse,u=cad.units,d=cad.draft;
+ if(!q)return '';
+ const distancia=p=>Math.hypot(q[0]-p[0],q[1]-p[1]).toFixed(3);
+ if(cad.tool==='measure'&&cad.measure.mode==='points'&&cad.measure.start&&!cad.measure.end)
+  return `Distancia ${distancia(cad.measure.start)} ${u}`;
+ if(!d)return '';
+ const a=d.first,b=d.second;
+ if(cad.tool==='line'){
+  const alineacion=cadAlineacionLinea(a,q);
+  return (alineacion?alineacion+' · ':'')+distancia(a)+' '+u;
+ }
+ if(cad.tool!=='coliso')return '';
+ if(!b)return `Entre centros ${distancia(a)} ${u}`;
+ const diametro=2*cadRadioColiso(a,b,q),longitud=Math.hypot(b[0]-a[0],b[1]-a[1])+diametro;
+ return `Ø ${diametro.toFixed(3)} · L total ${longitud.toFixed(3)} ${u}`;
+}
 function cadDraw(){const dpr=devicePixelRatio||1;cadGrid(ctx);
  if(cad.bg.visible&&cad.bg.image&&cad.bg.bounds){
   const [xmin,ymin,xmax,ymax]=cad.bg.bounds;
@@ -644,7 +674,7 @@ function cadDraw(){const dpr=devicePixelRatio||1;cadGrid(ctx);
   if(e.tipo==='polyline'&&e.cerrada)ctx.closePath();ctx.stroke();
  }
  if(cad.draft){const p=cad.draft.first,q=cad.mouse||p;
-  ctx.setLineDash([5/cad.view.s,5/cad.view.s]);ctx.strokeStyle='#eacb71';ctx.beginPath();
+  ctx.setLineDash([5/cad.view.s,5/cad.view.s]);ctx.strokeStyle=cad.tool==='line'&&cadAlineacionLinea(p,q)?'#7affc2':'#eacb71';ctx.beginPath();
   if(cad.tool==='curve'){
    const points=[...(cad.draft.points||[p]),q];
    if(points.length===2){ctx.moveTo(...points[0]);ctx.lineTo(...points[1]);}
@@ -693,15 +723,7 @@ function cadDraw(){const dpr=devicePixelRatio||1;cadGrid(ctx);
   }
   ctx.restore();
  }
- let cota=null;
- if(cad.draft&&cad.mouse){
-  const a=cad.draft.first,b=cad.draft.second,q=cad.mouse;
-  if(cad.tool==='line')cota=`${Math.hypot(q[0]-a[0],q[1]-a[1]).toFixed(3)} ${cad.units}`;
-  if(cad.tool==='coliso'&&b){
-   const d=2*cadRadioColiso(a,b,q),l=Math.hypot(b[0]-a[0],b[1]-a[1])+d;
-   cota=`L ${l.toFixed(3)} · Ø ${d.toFixed(3)} ${cad.units}`;
-  }
- }
+ const cota=cadCotaViva();
  if(cota){
   const c=cadScreen(cad.mouse),label=cota;
   ctx.save();ctx.font=`bold ${13*dpr}px system-ui`;ctx.textAlign='left';ctx.textBaseline='middle';
