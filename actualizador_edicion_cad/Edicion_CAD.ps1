@@ -6,7 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $nombres = @('Vectorizador.html', 'editor.js')
-$raizCopias = Join-Path $env:LOCALAPPDATA 'Vectorizador\Copias_edicion_CAD_02'
+$raizCopias = Join-Path $env:LOCALAPPDATA 'Vectorizador\Copias_edicion_CAD_03'
 $manifiesto = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'manifiesto.json') | ConvertFrom-Json
 $paquete = Join-Path $PSScriptRoot 'Programa'
 $reserva = $null
@@ -34,7 +34,7 @@ function Comprobar-Archivos([string]$Carpeta, [string]$Version, [switch]$Mixto) 
         $real = Huella (Join-Path $Carpeta $nombre)
         $firmas = $manifiesto.archivos.$nombre
         if ($real -ine $firmas.$Version -and !($Mixto -and $real -ieq $firmas.nuevo)) {
-            throw "Archivo incompatible: $nombre. Esta actualizacion requiere la Edicion CAD, PRUEBA 01, de Windows."
+            throw "Archivo incompatible: $nombre. Esta actualizacion requiere la Edicion CAD, PRUEBA 02, de Windows."
         }
     }
 }
@@ -83,7 +83,7 @@ function Cambiar-Archivos([string]$Origen, [string]$Destino, [string]$Version) {
 }
 
 try {
-    Write-Host 'Vectorizador V2.6 - Edicion CAD, PRUEBA 02'
+    Write-Host 'Vectorizador V2.6 - Edicion CAD, PRUEBA 03'
     if ($Restaurar) {
         $raizCopias = Directorio-Local $raizCopias
         if (!$RutaCopia) {
@@ -102,7 +102,7 @@ try {
             $RutaCopia = $copias[$numero-1].FullName
         }
         $copia = Directorio-Local $RutaCopia
-        if ((Split-Path -Parent $copia) -ine $raizCopias) { throw 'La copia debe estar en Copias_edicion_CAD_02.' }
+        if ((Split-Path -Parent $copia) -ine $raizCopias) { throw 'La copia debe estar en Copias_edicion_CAD_03.' }
         $RutaInstalacion = (Get-Content -LiteralPath (Join-Path $copia 'instalacion.txt') -Raw).Trim()
     }
     elseif (!$RutaInstalacion) {

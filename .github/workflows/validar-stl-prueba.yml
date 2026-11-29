@@ -52,12 +52,12 @@ jobs:
           $env:PRUEBA_EDICION_INSTALACION = Join-Path $env:RUNNER_TEMP 'Instalacion Edicion CAD'
           $instalacion = $env:PRUEBA_EDICION_INSTALACION
           $internos = Join-Path $instalacion '_internal'
-          Expand-Archive -LiteralPath 'entregas/Vectorizador_V2_6_Edicion_CAD_PRUEBA_02_ACTUALIZACION.zip' -DestinationPath $paquete
+          Expand-Archive -LiteralPath 'entregas/Vectorizador_V2_6_Edicion_CAD_PRUEBA_03_ACTUALIZACION.zip' -DestinationPath $paquete
           $script = Join-Path $paquete 'Edicion_CAD.ps1'
           $nombres = @('Vectorizador.html', 'editor.js')
           $manifiesto = Get-Content -Raw -LiteralPath (Join-Path $paquete 'manifiesto.json') | ConvertFrom-Json
           New-Item -ItemType Directory -Path $internos, "$instalacion/Archivos" -Force | Out-Null
-          python -c "import os, pathlib, subprocess; p=pathlib.Path(os.environ['PRUEBA_EDICION_INSTALACION'])/'_internal'; [(p/n).write_bytes(subprocess.check_output(['git','show','1222051:'+n])) for n in ('Vectorizador.html','editor.js')]"
+          python -c "import os, pathlib, subprocess; p=pathlib.Path(os.environ['PRUEBA_EDICION_INSTALACION'])/'_internal'; [(p/n).write_bytes(subprocess.check_output(['git','show','1eb37fc:'+n])) for n in ('Vectorizador.html','editor.js')]"
           if ($LASTEXITCODE -ne 0) { throw 'Falta la compilacion de origen' }
           Set-Content -LiteralPath "$instalacion/Vectorizador.exe" 'Ejecutable de prueba'
           Set-Content -LiteralPath "$instalacion/Archivos/conservar.vect" 'Proyecto de prueba'
@@ -68,7 +68,7 @@ jobs:
           $original = [IO.File]::ReadAllBytes($editor)
           Add-Content -LiteralPath $editor 'cambio que identifica una base distinta'
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -RutaInstalacion $instalacion -SinConfirmar
-          if ($LASTEXITCODE -ne 1 -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Vectorizador/Copias_edicion_CAD_02'))) {
+          if ($LASTEXITCODE -ne 1 -or (Test-Path (Join-Path $env:LOCALAPPDATA 'Vectorizador/Copias_edicion_CAD_03'))) {
             throw 'El actualizador no rechazo la base incompatible'
           }
           [IO.File]::WriteAllBytes($editor, $original)
@@ -79,7 +79,7 @@ jobs:
               throw "No se instalo $nombre"
             }
           }
-          $copia = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Vectorizador/Copias_edicion_CAD_02') -Directory
+          $copia = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'Vectorizador/Copias_edicion_CAD_03') -Directory
           & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $script -Restaurar -RutaCopia $copia.FullName -SinConfirmar
           if ($LASTEXITCODE -ne 0) { throw 'Fallo al restaurar' }
           foreach ($nombre in $nombres) {
