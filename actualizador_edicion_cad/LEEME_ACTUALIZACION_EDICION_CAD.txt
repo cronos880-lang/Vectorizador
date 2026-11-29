@@ -1,22 +1,21 @@
-VECTORIZADOR V2.6 — EDICIÓN CAD, PRUEBA 01
+VECTORIZADOR V2.6 — EDICIÓN CAD, PRUEBA 02
 
-ACTUALIZACIÓN PARCIAL para Windows de 64 bits sobre la PRUEBA 03,
-reparación 02 de precisión geométrica (compilación 6471cc6).
+ACTUALIZACIÓN PARCIAL para Windows de 64 bits sobre la Edición CAD,
+PRUEBA 01 (interfaz 1222051).
 
-Coliso, selección por Recuadro y ajuste al centro de círculos.
-Los tres archivos de interfaz se incluyen en este ZIP. La instalación
-funciona sin Internet y conserva el ejecutable y tus archivos personales.
+Corrige la posición del puntero sobre el lienzo y permite editar la
+longitud total y el diámetro de los colisos. Los dos archivos de interfaz
+están incluidos. Se instala sin conexión y conserva los datos personales.
 
 1. Cierra Vectorizador desde su icono V junto al reloj de Windows.
-2. Extrae toda la carpeta ZIP y ejecuta Actualizar_Vectorizador_Edicion_CAD.bat.
+2. Extrae el ZIP en una carpeta nueva y ejecuta Actualizar_Vectorizador_Edicion_CAD.bat.
 3. Confirma la carpeta donde está instalado Vectorizador.exe.
-4. Abre Vectorizador y entra en Editar CAD.
+4. Abre Vectorizador y entra en Editar CAD. Pulsa Elegir y selecciona el borde
+   de un coliso para consultar y modificar las cotas. Su centro y eje se mantienen.
 
-Para revertir, cierra Vectorizador y ejecuta Restaurar_Vectorizador_Edicion_CAD.bat.
-Elige la copia correspondiente. Las copias quedan en
-%LOCALAPPDATA%\Vectorizador\Copias_edicion_CAD.
+Para revertir, cierra Vectorizador y ejecuta Restaurar_Vectorizador_Edicion_CAD.bat
+     de este ZIP. Elige la copia correspondiente. Las copias de esta prueba
+     quedan en %LOCALAPPDATA%\Vectorizador\Copias_edicion_CAD_02.
 
-El instalador verifica los archivos contra la compilación de origen. Si indica
-que la base es incompatible, comprueba que ejecutas la reparación 02 de la
-PRUEBA 03 y que has elegido su carpeta de instalación. La revisión de la
-vectorización sigue pendiente. Esta prueba no cambia el motor geométrico.
+El actualizador comprueba que la base sea la Edición CAD, PRUEBA 01. La
+revisión geométrica de la vectorización sigue pendiente.
