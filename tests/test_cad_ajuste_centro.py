@@ -74,7 +74,7 @@ cad.measure.end=[3,4];assert.equal(cadCotaViva(),'');
 vm.runInNewContext(editor + '\n' + pruebas, {assert, devicePixelRatio:2});
 """
         resultado = subprocess.run(
-            ['node', '-'], input=codigo, cwd=ROOT, capture_output=True, text=True)
+            ['node', '-'], input=codigo, cwd=ROOT, capture_output=True, encoding='utf-8')
         self.assertEqual(resultado.returncode, 0, resultado.stderr)
 
 
