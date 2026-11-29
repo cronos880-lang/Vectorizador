@@ -1,14 +1,10 @@
 {
-  "origen": "1eb37fc",
-  "edicion": "522036d",
+  "origen": "522036d",
+  "edicion": "1262107",
   "archivos": {
-    "Vectorizador.html": {
-      "base": "964576b517eb9c66dc8ef81cb91798623fd0860a735be2018da512d5404588ff",
-      "nuevo": "fa0ae848f1f9c3d506c4f86cc27e621105c6be495870444ac5dbf80c0727a44c"
-    },
     "editor.js": {
-      "base": "9f95166fb3709b3fe82b468ac778aaab2e2a2b88f1223e4bae17d99abd159787",
-      "nuevo": "0072bedb3c13882bbecbfa0854840aa74a2c7a0053f78bfa2d685b7d984bf1d8"
+      "base": "0072bedb3c13882bbecbfa0854840aa74a2c7a0053f78bfa2d685b7d984bf1d8",
+      "nuevo": "b5ea87aac4e4bb2314d0eac7eeb0ec3bbb33ebc05d0e322b93d034cebe9f7867"
     }
   }
 }

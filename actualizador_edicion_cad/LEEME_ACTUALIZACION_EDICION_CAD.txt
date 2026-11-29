@@ -1,21 +1,16 @@
-VECTORIZADOR V2.6 — EDICIÓN CAD, PRUEBA 03
+VECTORIZADOR V2.6 — EDICIÓN CAD, PRUEBA 04
 
-ACTUALIZACIÓN PARCIAL para Windows de 64 bits sobre la Edición CAD,
-PRUEBA 02 (interfaz 1eb37fc).
+ACTUALIZACIÓN PARCIAL para Windows de 64 bits sobre Edición CAD, PRUEBA 03.
+Incluye el archivo editor.js y se instala sin conexión.
 
-Añade el ajuste al centro del coliso y el desplazamiento del plano con el
-botón derecho durante la edición. Los dos archivos de interfaz
-están incluidos. Se instala sin conexión y conserva los datos personales.
+- Línea indica Horizontal o Vertical al acercarse a esos ejes.
+- Coliso muestra la distancia entre centros durante el eje y el diámetro y
+  longitud total durante la fase del ancho.
+- Medir muestra la distancia provisional antes de fijar el segundo punto.
 
-1. Cierra Vectorizador desde su icono V junto al reloj de Windows.
-2. Extrae el ZIP en una carpeta nueva y ejecuta Actualizar_Vectorizador_Edicion_CAD.bat.
-3. Confirma la carpeta donde está instalado Vectorizador.exe.
-4. Abre Vectorizador y entra en Editar CAD. Usa Línea y acerca el puntero al centro del coliso.
-   Para desplazar la vista, mantén pulsado el botón derecho y arrastra.
+Cierra Vectorizador desde el icono V, extrae el ZIP en una carpeta nueva
+y ejecuta Actualizar_Vectorizador_Edicion_CAD.bat.
 
-Para revertir, cierra Vectorizador y ejecuta Restaurar_Vectorizador_Edicion_CAD.bat
-     de este ZIP. Elige la copia correspondiente. Las copias de esta prueba
-     quedan en %LOCALAPPDATA%\Vectorizador\Copias_edicion_CAD_03.
-
-El actualizador comprueba que la base sea la Edición CAD, PRUEBA 02. La
-revisión geométrica de la vectorización sigue pendiente.
+Para recuperar el editor anterior, cierra Vectorizador y ejecuta
+Restaurar_Vectorizador_Edicion_CAD.bat de este mismo ZIP. Las copias quedan
+en %LOCALAPPDATA%\Vectorizador\Copias_edicion_CAD_04.
