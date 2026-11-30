@@ -463,6 +463,19 @@ function cadRectasEnPunto(origin){
  }
  return dirs;
 }
+function cadOrigenGuiaRecta(){
+ const d=cad.draft,m=cad.measure;
+ if(cad.tool==='measure'&&m.mode==='points'&&!m.end)return m.start;
+ if(cad.tool==='select'&&cad.drag?.base?.tipo==='line'){
+  const {base,handle}=cad.drag;
+  if(handle==='a')return base.b;
+  if(handle==='b')return base.a;
+ }
+ if(!d)return null;
+ if(cad.tool==='line'||cad.tool==='circle'||cad.tool==='coliso'&&!d.second||
+    ['arc','curve'].includes(cad.tool)&&d.points?.length===1)return d.first;
+ return null;
+}
 function cadResolverPunto(q){
  const snap=cadSnapPoint(q,cad.drag?.base?.id||null);
  const chosen=snap?snap.point:q;
@@ -484,8 +497,9 @@ function cadResolverPunto(q){
   }
  }
  if(angle)return{point:angle.point,snap:(!snap||snap.kind==='trazado')?null:snap,angle};
- if(!snap&&cad.tool==='line'&&cad.draft?.first){
-  const a=cad.draft.first,dx=Math.abs(q[0]-a[0]),dy=Math.abs(q[1]-a[1]);
+ const a=cadOrigenGuiaRecta();
+ if(!snap&&a){
+  const dx=Math.abs(q[0]-a[0]),dy=Math.abs(q[1]-a[1]);
   const dpr=devicePixelRatio||1,mayor=Math.max(dx,dy);
   const limite=Math.min(8*dpr/cad.view.s,.09*mayor);
   if(mayor*cad.view.s>=8*dpr&&Math.min(dx,dy)<=limite){
@@ -585,10 +599,12 @@ function cadMeasureClick(raw){
   if(id){const e=cad.entities.find(x=>x.id===id);m.entityId=id;m.start=null;m.end=null;m.result=cadMedirEntidad(e);}
   else {m.entityId=null;m.result='No hay geometría bajo el cursor.';}
  }else{
-  const p=cadSnapPoint(raw)?.point||raw;
+  const p=cadResolverPunto(raw).point;
+  cad.mouse=p;
   if(!m.start||m.end){m.start=p.slice();m.end=null;m.entityId=null;m.result='Primer punto fijado. Marca el segundo.';}
   else{m.end=p.slice();const dx=m.end[0]-m.start[0],dy=m.end[1]-m.start[1],d=Math.hypot(dx,dy),u=cad.units==='mm'?'mm':'px';
-   m.result=`Distancia ${cadMedidaNumero(d)} ${u}`;
+   const alineacion=cadAlineacionLinea(m.start,m.end);
+   m.result=`Distancia ${cadMedidaNumero(d)} ${u}`+(alineacion?' · '+alineacion:'');
   }
  }
  cadEl('cadMeasureResult').textContent=m.result;redraw();
@@ -638,25 +654,29 @@ function cadRedimensionarColiso(coliso,longitud,diametro){
 }
 function cadAlineacionLinea(a,b){
  const dx=Math.abs(b[0]-a[0]),dy=Math.abs(b[1]-a[1]);
- if(Math.hypot(dx,dy)*cad.view.s<8*(devicePixelRatio||1))return '';
+ if(Math.max(dx,dy)<1e-8)return '';
  return dy<1e-8?'Horizontal':dx<1e-8?'Vertical':'';
 }
 function cadCotaViva(){
  const q=cad.mouse,u=cad.units,d=cad.draft;
  if(!q)return '';
- const distancia=p=>Math.hypot(q[0]-p[0],q[1]-p[1]).toFixed(3);
- if(cad.tool==='measure'&&cad.measure.mode==='points'&&cad.measure.start&&!cad.measure.end)
-  return `Distancia ${distancia(cad.measure.start)} ${u}`;
- if(!d)return '';
- const a=d.first,b=d.second;
- if(cad.tool==='line'){
-  const alineacion=cadAlineacionLinea(a,q);
-  return (alineacion?alineacion+' · ':'')+distancia(a)+' '+u;
+ const origen=cadOrigenGuiaRecta();
+ if(origen){
+  const alineacion=cadAlineacionLinea(origen,q);
+  const prefijos={measure:'Distancia ',coliso:'Entre centros ',circle:'Radio '};
+  const distancia=Math.hypot(q[0]-origen[0],q[1]-origen[1]).toFixed(3);
+  return (alineacion?alineacion+' · ':'')+(prefijos[cad.tool]||'')+distancia+' '+u;
  }
- if(cad.tool!=='coliso')return '';
- if(!b)return `Entre centros ${distancia(a)} ${u}`;
- const diametro=2*cadRadioColiso(a,b,q),longitud=Math.hypot(b[0]-a[0],b[1]-a[1])+diametro;
- return `Ø ${diametro.toFixed(3)} · L total ${longitud.toFixed(3)} ${u}`;
+ if(d&&cad.tool==='coliso'&&d.second){
+  const a=d.first,b=d.second,alineacion=cadAlineacionLinea(a,b);
+  const diametro=2*cadRadioColiso(a,b,q),longitud=Math.hypot(b[0]-a[0],b[1]-a[1])+diametro;
+  return (alineacion?'Eje '+alineacion.toLowerCase()+' · ':'')+`Ø ${diametro.toFixed(3)} · L total ${longitud.toFixed(3)} ${u}`;
+ }
+ if(d&&cad.tool==='rectangle'){
+  const ancho=Math.abs(q[0]-d.first[0]),alto=Math.abs(q[1]-d.first[1]);
+  return `Horizontal ${ancho.toFixed(3)} · Vertical ${alto.toFixed(3)} ${u}`;
+ }
+ return '';
 }
 function cadDraw(){const dpr=devicePixelRatio||1;cadGrid(ctx);
  if(cad.bg.visible&&cad.bg.image&&cad.bg.bounds){
@@ -668,13 +688,15 @@ function cadDraw(){const dpr=devicePixelRatio||1;cadGrid(ctx);
  }
  ctx.save();ctx.translate(cad.view.x,cad.view.y);ctx.scale(cad.view.s,-cad.view.s);
  ctx.lineWidth=Math.max(1.8*dpr/cad.view.s,.007);ctx.lineJoin='round';ctx.lineCap='round';
+ const origenGuia=cadOrigenGuiaRecta();
+ const guiaAlineada=origenGuia&&cad.mouse&&cadAlineacionLinea(origenGuia,cad.mouse);
  for(const e of cad.entities){const pts=cadPathPoints(e);if(!pts.length)continue;
-  ctx.strokeStyle=cad.selectedIds.includes(e.id)?'#f6c36e':e.capa==='AGUJEROS'?'#78bbff':e.capa==='DIBUJO'?'#d3a5fe':'#61e1ad';
+  ctx.strokeStyle=guiaAlineada&&cad.tool==='select'&&cad.drag?.base?.id===e.id?'#7affc2':cad.selectedIds.includes(e.id)?'#f6c36e':e.capa==='AGUJEROS'?'#78bbff':e.capa==='DIBUJO'?'#d3a5fe':'#61e1ad';
   ctx.beginPath();ctx.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<pts.length;i++)ctx.lineTo(pts[i][0],pts[i][1]);
   if(e.tipo==='polyline'&&e.cerrada)ctx.closePath();ctx.stroke();
  }
  if(cad.draft){const p=cad.draft.first,q=cad.mouse||p;
-  ctx.setLineDash([5/cad.view.s,5/cad.view.s]);ctx.strokeStyle=cad.tool==='line'&&cadAlineacionLinea(p,q)?'#7affc2':'#eacb71';ctx.beginPath();
+  ctx.setLineDash([5/cad.view.s,5/cad.view.s]);ctx.strokeStyle=guiaAlineada&&cad.tool!=='circle'?'#7affc2':'#eacb71';ctx.beginPath();
   if(cad.tool==='curve'){
    const points=[...(cad.draft.points||[p]),q];
    if(points.length===2){ctx.moveTo(...points[0]);ctx.lineTo(...points[1]);}
@@ -685,7 +707,10 @@ function cadDraw(){const dpr=devicePixelRatio||1;cadGrid(ctx);
    const samples=pts.length===2?cadArcPoints(pts[0],q,pts[1]):[pts[0],q];
    ctx.moveTo(...samples[0]);for(let i=1;i<samples.length;i++)ctx.lineTo(...samples[i]);
   }
-  else if(cad.tool==='circle'){ctx.arc(p[0],p[1],Math.hypot(p[0]-q[0],p[1]-q[1]),0,Math.PI*2)}
+  else if(cad.tool==='circle'){
+   ctx.arc(p[0],p[1],Math.hypot(p[0]-q[0],p[1]-q[1]),0,Math.PI*2);ctx.stroke();
+   ctx.beginPath();ctx.strokeStyle=guiaAlineada?'#7affc2':'#eacb71';ctx.moveTo(...p);ctx.lineTo(...q);
+  }
   else if(cad.tool==='rectangle')ctx.rect(Math.min(p[0],q[0]),Math.min(p[1],q[1]),Math.abs(q[0]-p[0]),Math.abs(q[1]-p[1]));
   else if(cad.tool==='coliso'&&cad.draft.second){
    const b=cad.draft.second,vertices=cadVerticesColiso(p,b,cadRadioColiso(p,b,q));
@@ -695,7 +720,11 @@ function cadDraw(){const dpr=devicePixelRatio||1;cadGrid(ctx);
     ctx.closePath();
    }else{ctx.moveTo(...p);ctx.lineTo(...b)}
   }
-  else{ctx.moveTo(...p);ctx.lineTo(...q)}ctx.stroke();ctx.setLineDash([]);
+  else{ctx.moveTo(...p);ctx.lineTo(...q)}ctx.stroke();
+  if(cad.tool==='coliso'&&cad.draft.second&&cadAlineacionLinea(p,cad.draft.second)){
+   ctx.beginPath();ctx.strokeStyle='#7affc2';ctx.moveTo(...p);ctx.lineTo(...cad.draft.second);ctx.stroke();
+  }
+  ctx.setLineDash([]);
  }
  // Los vértices permanecen visibles también cuando hay selección múltiple.
  for(const id of cad.selectedIds){const sel=cad.entities.find(e=>e.id===id);if(!sel)continue;
@@ -750,8 +779,9 @@ function cadDraw(){const dpr=devicePixelRatio||1;cadGrid(ctx);
  // Vista de medición: marcas y cota entre dos puntos (sin guardar entidades).
  if(cad.tool==='measure'&&cad.measure){
   const m=cad.measure,dpr=devicePixelRatio||1;
-  if(m.start){const a=cadScreen(m.start),b=cadScreen(m.end||cad.mouse||m.start);
-   ctx.save();ctx.strokeStyle='#ffe18c';ctx.fillStyle='#ffe18c';ctx.lineWidth=2*dpr;ctx.setLineDash([5*dpr,4*dpr]);
+  if(m.start){const extremo=m.end||cad.mouse||m.start,a=cadScreen(m.start),b=cadScreen(extremo);
+   const color=cadAlineacionLinea(m.start,extremo)?'#7affc2':'#ffe18c';
+   ctx.save();ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=2*dpr;ctx.setLineDash([5*dpr,4*dpr]);
    ctx.beginPath();ctx.moveTo(...a);ctx.lineTo(...b);ctx.stroke();ctx.setLineDash([]);
    for(const p of [a,...(m.end?[b]:[])]){ctx.beginPath();ctx.arc(p[0],p[1],5*dpr,0,Math.PI*2);ctx.fill();}ctx.restore();
   }

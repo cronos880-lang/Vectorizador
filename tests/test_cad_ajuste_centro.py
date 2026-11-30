@@ -66,12 +66,42 @@ assert.equal(cadResolverPunto([4,5]).point[0],4);
 cad.tool='coliso';cad.mouse=[6,8];
 assert.equal(cadCotaViva(),'Entre centros 10.000 mm');
 cad.draft.second=[10,0];cad.mouse=[3,2];
-assert.equal(cadCotaViva(),'Ø 4.000 · L total 14.000 mm');
+assert.equal(cadCotaViva(),'Eje horizontal · Ø 4.000 · L total 14.000 mm');
+assert.equal(cadResolverPunto([20,.4]).point[1],.4);
+cad.draft.second=null;cad.mouse=cadResolverPunto([20,.4]).point;
+assert.equal(cadCotaViva(),'Horizontal · Entre centros 20.000 mm');
+cad.entities=[{id:'extremo',tipo:'line',a:[20,.4],b:[22,2]}];
+assert.equal(cadResolverPunto([20,.45]).point[1],.4);
+cad.entities=[];
 cad.tool='measure';cad.draft=null;cad.measure={mode:'points',start:[0,0],end:null};
 cad.mouse=[3,4];assert.equal(cadCotaViva(),'Distancia 5.000 mm');
-cad.measure.end=[3,4];assert.equal(cadCotaViva(),'');
+cad.mouse=cadResolverPunto([.4,20]).point;
+assert.equal(cadCotaViva(),'Vertical · Distancia 20.000 mm');
+cadMeasureClick([.4,20]);
+assert.equal(cad.measure.end[0],0);
+assert.equal(cad.measure.end[1],20);
+assert.ok(cad.measure.result.endsWith('Vertical'));
+assert.equal(cadCotaViva(),'');
+
+for(const herramienta of ['arc','curve','circle']){
+    cad.tool=herramienta;cad.draft={first:[0,0],points:[[0,0]]};
+    cad.mouse=cadResolverPunto([20,.4]).point;
+    assert.ok(cadCotaViva().startsWith('Horizontal'));
+    if(herramienta!=='circle'){
+        cad.draft.points.push([10,0]);
+        assert.equal(cadResolverPunto([20,.4]).point[1],.4);
+    }
+}
+cad.tool='rectangle';cad.draft={first:[0,0]};
+cad.mouse=cadResolverPunto([20,.4]).point;
+assert.equal(cadCotaViva(),'Horizontal 20.000 · Vertical 0.400 mm');
+cad.tool='select';cad.draft=null;cad.drag={base:{id:'linea',tipo:'line',a:[0,0],b:[10,5]},handle:'b'};
+cad.mouse=cadResolverPunto([20,.4]).point;
+assert.equal(cadCotaViva(),'Horizontal · 20.000 mm');
 `;
-vm.runInNewContext(editor + '\n' + pruebas, {assert, devicePixelRatio:2});
+vm.runInNewContext(editor + '\n' + pruebas, {
+    assert, devicePixelRatio:2, document:{getElementById:()=>({})}, redraw:()=>{}
+});
 """
         resultado = subprocess.run(
             ['node', '-'], input=codigo, cwd=ROOT, capture_output=True, encoding='utf-8')

@@ -75,3 +75,9 @@ Línea, Coliso y Medir reconocen el punto medio entre los centros de los dos sem
 ## Edición CAD, PRUEBA 04
 
 La línea indica Horizontal o Vertical durante el dibujo y ajusta a esos ejes al acercarse, con prioridad para los puntos de ajuste exactos y la escuadra existente. Coliso muestra en directo la distancia entre centros en el primer tramo y el diámetro y la longitud total en el segundo. Medir muestra la distancia provisional entre el primer punto y el puntero, y conserva la medida fijada con el segundo clic. Se probaron los tres flujos en Chromium y pasaron las 56 regresiones. Se mantienen el ajuste posterior de cotas y el desplazamiento con botón derecho.
+
+## Edición CAD, PRUEBA 05
+
+La guía de alineación se aplica a Línea, al eje del Coliso, a Medir entre puntos, al radio del Círculo, al primer tramo recto de Arco y Curva y al mover un extremo de una línea. La vista previa comparte el punto calculado con el clic que lo fija. Se conservan los enganches a geometría y la escuadra existente. Rectángulo muestra las dimensiones horizontal y vertical. El coliso mantiene la orientación del eje visible en la fase del diámetro.
+
+Se comprobaron en Chromium la medición horizontal fijada con el segundo clic, las dos fases de un coliso vertical, la guía horizontal del arco y los flujos anteriores de edición. Las 56 pruebas locales pasaron. Las pruebas de Node incluyen la prioridad de un vértice cercano al eje, las fases que definen una curva, el radio, el rectángulo y la edición del extremo de una línea.
