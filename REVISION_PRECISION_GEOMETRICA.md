@@ -81,3 +81,9 @@ La línea indica Horizontal o Vertical durante el dibujo y ajusta a esos ejes al
 La guía de alineación se aplica a Línea, al eje del Coliso, a Medir entre puntos, al radio del Círculo, al primer tramo recto de Arco y Curva y al mover un extremo de una línea. La vista previa comparte el punto calculado con el clic que lo fija. Se conservan los enganches a geometría y la escuadra existente. Rectángulo muestra las dimensiones horizontal y vertical. El coliso mantiene la orientación del eje visible en la fase del diámetro.
 
 Se comprobaron en Chromium la medición horizontal fijada con el segundo clic, las dos fases de un coliso vertical, la guía horizontal del arco y los flujos anteriores de edición. Las 56 pruebas locales pasaron. Las pruebas de Node incluyen la prioridad de un vértice cercano al eje, las fases que definen una curva, el radio, el rectángulo y la edición del extremo de una línea.
+
+## Edición CAD, PRUEBA 06
+
+La cota y los avisos de enganche y escuadra se reúnen en un recuadro con renglones independientes, ajustado a los límites del lienzo. En Elegir, al arrastrar un círculo desde el centro o la circunferencia, su centro se proyecta sobre el tramo recto cercano. Un extremo o punto medio del mismo tramo conserva su prioridad. La posición fijada coincide con la previsualizada y el radio se mantiene.
+
+Se comprobaron en Chromium dos avisos simultáneos, el arrastre por centro y por borde y el deshacer del movimiento. Las 56 regresiones locales incluyen el recuadro cerca del borde de pantalla y la proyección del centro con puntos competidores próximos.

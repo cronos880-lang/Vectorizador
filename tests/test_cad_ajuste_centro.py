@@ -98,9 +98,42 @@ assert.equal(cadCotaViva(),'Horizontal 20.000 · Vertical 0.400 mm');
 cad.tool='select';cad.draft=null;cad.drag={base:{id:'linea',tipo:'line',a:[0,0],b:[10,5]},handle:'b'};
 cad.mouse=cadResolverPunto([20,.4]).point;
 assert.equal(cadCotaViva(),'Horizontal · 20.000 mm');
+
+const guia={id:'guia',tipo:'line',a:[30,40],b:[70,40]};
+const detalle={id:'detalle',tipo:'line',a:[42,41.5],b:[41,45]};
+cad.entities=[circulo,guia,detalle];cad.view.s=10;
+for(const handle of ['center',null]){
+    const start=handle==='center'?[7.15,13]:[4,13];
+    const d={base:circulo,handle,start};
+    // La coordenada referenciada es el centro real, aunque se agarre el borde.
+    const q=cadPreverArrastre(d,[start[0]+35,start[1]+27.3]);
+    assert.equal(q.snap.id,'guia');
+    assert.equal(q.snap.label,'Centro sobre línea');
+    assert.equal(q.ent.cx,42);
+    assert.equal(q.ent.cy,40);
+    assert.equal(q.ent.radio,3);
+    assert.equal(cadPreverArrastre(d,start).ent.cy,13);
+}
+cad.entities=[circulo,guia];
+assert.equal(cadAjustarCentroCirculo([50.2,40.3],circulo.id).kind,'medio');
+assert.equal(cadAjustarCentroCirculo([75,40.3],circulo.id),null);
+assert.equal(cadAjustarCentroCirculo([43,50],circulo.id),null);
+
+cad.view={x:0,y:0,s:1};
+cadDibujarAvisos([319,5],'20.000 mm','PUNTO MEDIO',true);
+assert.equal(textos.length,3);
+assert.equal(cajas.length,1);
+assert.ok(textos[1][2]>textos[0][2]&&textos[2][2]>textos[1][2]);
+assert.equal(textos[0][1],textos[1][1]);
+const [x,y,w,h]=cajas[0];
+assert.ok(x>=0&&y>=0&&x+w<=320&&y+h<=250);
 `;
+const textos=[],cajas=[];
+const ctx={save(){},restore(){},strokeRect(){},measureText:t=>({width:t.length*10}),
+    fillRect:(...v)=>cajas.push(v),fillText:(...v)=>textos.push(v)};
 vm.runInNewContext(editor + '\n' + pruebas, {
-    assert, devicePixelRatio:2, document:{getElementById:()=>({})}, redraw:()=>{}
+    assert, devicePixelRatio:2, document:{getElementById:()=>({})}, redraw:()=>{},
+    cv:{width:320,height:250},ctx,textos,cajas
 });
 """
         resultado = subprocess.run(
