@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title Actualizar Vectorizador - Edicion CAD PRUEBA 05
+title Actualizar Vectorizador - Edicion CAD PRUEBA 06
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0Edicion_CAD.ps1"
 set "resultado=%ERRORLEVEL%"
 pause

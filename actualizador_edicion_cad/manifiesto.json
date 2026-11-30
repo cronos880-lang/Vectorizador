@@ -1,10 +1,10 @@
 {
-  "origen": "1262107",
-  "edicion": "ab61397",
+  "origen": "ab61397",
+  "edicion": "ebec2af",
   "archivos": {
     "editor.js": {
-      "base": "b5ea87aac4e4bb2314d0eac7eeb0ec3bbb33ebc05d0e322b93d034cebe9f7867",
-      "nuevo": "0ffe44643f5d20b82f22013ca475b5f4dd277cfa3e3d67a3712aaf08e265cfe1"
+      "base": "0ffe44643f5d20b82f22013ca475b5f4dd277cfa3e3d67a3712aaf08e265cfe1",
+      "nuevo": "7a9fdc0a26e47823d4fa1369be279f94d0004093b16deed3f9a1583c2b0e9351"
     }
   }
 }

@@ -1,16 +1,15 @@
-VECTORIZADOR V2.6 — EDICIÓN CAD, PRUEBA 05
+VECTORIZADOR V2.6 — EDICIÓN CAD, PRUEBA 06
 
-ACTUALIZACIÓN PARCIAL para Windows de 64 bits sobre Edición CAD, PRUEBA 04.
+ACTUALIZACIÓN PARCIAL para Windows de 64 bits sobre Edición CAD, PRUEBA 05.
 Incluye el archivo editor.js y se instala sin conexión.
 
-La guía Horizontal / Vertical se usa en Línea, Medir entre puntos, el eje
-del Coliso y las demás guías rectas del editor (radio, primer tramo recto
-de Arco y Curva y ajuste del extremo de una línea). Los ajustes exactos
-a la geometría tienen prioridad. Rectángulo muestra las dos dimensiones.
+- La medida y los avisos de ajuste aparecen en renglones distintos.
+- Con Elegir, arrastra un círculo desde su centro o su borde. Al acercar
+  su centro a una línea, el centro se ajusta al tramo. Conserva el diámetro.
 
 Cierra Vectorizador desde el icono V, extrae el ZIP en una carpeta nueva
 y ejecuta Actualizar_Vectorizador_Edicion_CAD.bat.
 
 Para recuperar el editor anterior, cierra Vectorizador y ejecuta
 Restaurar_Vectorizador_Edicion_CAD.bat de este mismo ZIP. Las copias quedan
-en %LOCALAPPDATA%\Vectorizador\Copias_edicion_CAD_05.
+en %LOCALAPPDATA%\Vectorizador\Copias_edicion_CAD_06.
